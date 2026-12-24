@@ -2,26 +2,25 @@
 byceps.services.orga_presence.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
+from typing import Self
 from uuid import UUID
 
-from typing_extensions import Self
-
 from byceps.services.party.models import Party
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util.datetime.range import DateTimeRange
 
 
 TimeSlotType = Enum('TimeSlotType', ['party', 'presence', 'task'])
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TimeSlot:
     type: TimeSlotType
     starts_at: datetime
@@ -32,7 +31,7 @@ class TimeSlot:
         return DateTimeRange(self.starts_at, self.ends_at)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PartyTimeSlot(TimeSlot):
     party: Party
 
@@ -46,7 +45,7 @@ class PartyTimeSlot(TimeSlot):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PresenceTimeSlot(TimeSlot):
     id: UUID
     orga: User
@@ -68,7 +67,7 @@ class PresenceTimeSlot(TimeSlot):
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TaskTimeSlot(TimeSlot):
     id: UUID
     title: str

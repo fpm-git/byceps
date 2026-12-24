@@ -2,11 +2,9 @@
 byceps.services.brand.brand_setting_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
@@ -97,7 +95,7 @@ def get_settings(brand_id: BrandID) -> set[BrandSetting]:
 
 def _db_entity_to_brand_setting(db_setting: DbBrandSetting) -> BrandSetting:
     return BrandSetting(
-        db_setting.brand_id,
-        db_setting.name,
-        db_setting.value,
+        brand_id=db_setting.brand_id,
+        name=db_setting.name,
+        value=db_setting.value,
     )

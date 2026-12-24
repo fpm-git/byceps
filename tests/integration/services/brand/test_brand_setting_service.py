@@ -1,15 +1,15 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
 from byceps.services.brand import brand_setting_service
-from byceps.services.brand.models import BrandSetting
+from byceps.services.brand.models import BrandID, BrandSetting
 
 
-BRAND_ID = 'value-brand'
+BRAND_ID = BrandID('value-brand')
 
 
 @pytest.fixture(scope='module')
@@ -122,9 +122,9 @@ def test_get_settings(brand):
 
     all_settings_after_create = brand_setting_service.get_settings(brand_id)
     assert all_settings_after_create == {
-        BrandSetting(brand_id, 'name6a', 'value6a'),
-        BrandSetting(brand_id, 'name6b', 'value6b'),
-        BrandSetting(brand_id, 'name6c', 'value6c'),
+        BrandSetting(brand_id=brand_id, name='name6a', value='value6a'),
+        BrandSetting(brand_id=brand_id, name='name6b', value='value6b'),
+        BrandSetting(brand_id=brand_id, name='name6c', value='value6c'),
     }
 
 

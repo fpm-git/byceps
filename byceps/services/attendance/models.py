@@ -2,27 +2,25 @@
 byceps.services.attendance.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 
 from byceps.services.seating.models import SeatingArea, SeatID
 from byceps.services.ticketing.models.ticket import TicketID
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AttendeeSeat:
     id: SeatID
     area: SeatingArea
     label: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AttendeeTicket:
     id: TicketID
     category_title: str
@@ -30,7 +28,7 @@ class AttendeeTicket:
     checked_in: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Attendee:
     user: User
     is_orga: bool

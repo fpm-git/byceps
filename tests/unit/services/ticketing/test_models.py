@@ -1,17 +1,26 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
+from datetime import datetime
 from uuid import UUID
 
 import pytest
 
+from byceps.services.party.models import PartyID
 from byceps.services.ticketing.dbmodels.ticket import DbTicket
+from byceps.services.ticketing.models.ticket import (
+    TicketCategory,
+    TicketCategoryID,
+    TicketCode,
+    TicketID,
+)
+
+from tests.helpers import generate_uuid
 
 
 ANY_BUNDLE_ID = UUID('4138fcfb-cc18-45c0-aede-d49a8e279885')
-
 
 user_id1 = UUID('388925a8-1f67-4506-9dde-63a9880139a6')
 user_id2 = UUID('cd9685fe-b503-41ce-a6e5-5a4762c29cbc')
@@ -117,12 +126,18 @@ def create_ticket(
     seat_managed_by_id=None,
     user_managed_by_id=None,
 ):
-    party_id = 'megacon-99'
-    code = 'BRTZN'
-    category_id = None
+    ticket_id = TicketID(generate_uuid())
+    created_at = datetime.utcnow()
+    category = TicketCategory(
+        id=TicketCategoryID(generate_uuid()),
+        party_id=PartyID('megacon-99'),
+        title='Standard',
+    )
+    code = TicketCode('BRTZN')
 
-    ticket = DbTicket(party_id, code, category_id, owned_by_id)
-    ticket.bundle_id = bundle_id
+    ticket = DbTicket(
+        ticket_id, created_at, category, code, owned_by_id, bundle_id=bundle_id
+    )
     ticket.seat_managed_by_id = seat_managed_by_id
     ticket.user_managed_by_id = user_managed_by_id
 

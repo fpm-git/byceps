@@ -2,7 +2,7 @@
 byceps.services.newsletter.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -11,19 +11,19 @@ from datetime import datetime
 from enum import Enum
 from typing import NewType
 
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 
 ListID = NewType('ListID', str)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class List:
     id: ListID
     title: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Subscriber:
     screen_name: str
     email_address: str
@@ -32,7 +32,7 @@ class Subscriber:
 SubscriptionState = Enum('SubscriptionState', ['requested', 'declined'])
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SubscriptionUpdate:
     user_id: UserID
     list_id: ListID

@@ -1,44 +1,109 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
-from flask import Flask
 from flask_babel import Babel
 from moneyed import EUR, Money
 import pytest
 
+from byceps.byceps_app import BycepsApp
+from byceps.config.models import (
+    AppMode,
+    BycepsConfig,
+    DatabaseConfig,
+    DevelopmentConfig,
+    JobsConfig,
+    MetricsConfig,
+    PaymentGatewaysConfig,
+    RedisConfig,
+    SmtpConfig,
+)
 from byceps.services.brand.models import Brand, BrandID
 from byceps.services.party.models import Party, PartyID
-from byceps.services.shop.article.models import (
-    Article,
-    ArticleID,
-    ArticleNumber,
-    ArticleType,
-)
 from byceps.services.shop.order.models.order import Orderer
+from byceps.services.shop.product.models import (
+    Product,
+    ProductID,
+    ProductNumber,
+    ProductType,
+)
 from byceps.services.shop.shop.models import ShopID
-from byceps.services.user.models.user import User, UserID
+from byceps.services.site.models import SiteID
+from byceps.services.user.models import User, UserID
 
 from tests.helpers import generate_token, generate_uuid
 
 
 @pytest.fixture(scope='session')
-def make_app():
+def make_byceps_config():
+    def _wrapper() -> BycepsConfig:
+        return BycepsConfig(
+            data_path=Path('./data'),
+            locale='de',
+            propagate_exceptions=None,
+            secret_key='secret-key-for-testing-ONLY',
+            testing=True,
+            timezone='Europe/Berlin',
+            database=DatabaseConfig(
+                host='127.0.0.1',
+                port=5432,
+                username='dbusername',
+                password='dbpassword',
+                database='database',
+            ),
+            development=DevelopmentConfig(
+                style_guide_enabled=False,
+                toolbar_enabled=False,
+            ),
+            discord=None,
+            invoiceninja=None,
+            jobs=JobsConfig(
+                asynchronous=False,
+            ),
+            metrics=MetricsConfig(
+                enabled=False,
+            ),
+            payment_gateways=PaymentGatewaysConfig(
+                paypal=None,
+                stripe=None,
+            ),
+            redis=RedisConfig(
+                url='redis://127.0.0.1:6379/0',
+            ),
+            smtp=SmtpConfig(
+                host='127.0.0.1',
+                port=25,
+                starttls=False,
+                use_ssl=False,
+                username=None,
+                password=None,
+                suppress_send=True,
+            ),
+        )
+
+    return _wrapper
+
+
+@pytest.fixture(scope='session')
+def make_app(make_byceps_config):
     def _wrapper(
+        app_mode: AppMode,
         *,
+        site_id: SiteID | None = None,
         additional_config: dict[str, Any] | None = None,
-    ) -> Flask:
-        app = Flask('byceps')
+    ) -> BycepsApp:
+        byceps_config = make_byceps_config()
+
+        app = BycepsApp(app_mode, byceps_config, site_id)
 
         if additional_config is not None:
-            app.config.update(additional_config)
+            app.config.from_mapping(additional_config)
 
         Babel(app)
 
@@ -49,29 +114,32 @@ def make_app():
 
 @pytest.fixture(scope='session')
 def app(make_app):
-    return make_app()
+    return make_app(AppMode.site)
 
 
 @pytest.fixture(scope='session')
 def make_user():
     def _wrapper(
         *,
+        user_id: UserID | None = None,
         screen_name: str | None = '__random__',
         initialized: bool = True,
         suspended: bool = False,
         deleted: bool = False,
     ) -> User:
+        if user_id is None:
+            user_id = UserID(generate_uuid())
+
         if screen_name == '__random__':
             screen_name = generate_token()
 
         return User(
-            id=UserID(generate_uuid()),
+            id=user_id,
             screen_name=screen_name,
             initialized=initialized,
             suspended=suspended,
             deleted=deleted,
-            locale=None,
-            avatar_url=None,
+            avatar_url='/static/user_avatar_fallback.svg',
         )
 
     return _wrapper
@@ -79,12 +147,12 @@ def make_user():
 
 @pytest.fixture(scope='session')
 def admin_user(make_user) -> User:
-    return make_user()
+    return make_user(screen_name='Admin')
 
 
 @pytest.fixture(scope='session')
 def user(make_user):
-    return make_user()
+    return make_user(screen_name='User')
 
 
 @pytest.fixture(scope='session')
@@ -128,6 +196,7 @@ def make_party(brand: Brand):
             max_ticket_quantity=0,
             ticket_management_enabled=False,
             seat_management_enabled=False,
+            hidden=False,
             canceled=False,
             archived=False,
         )
@@ -141,7 +210,7 @@ def party(brand: Brand, make_party) -> Party:
 
 
 @pytest.fixture(scope='session')
-def make_article():
+def make_product():
     def _wrapper(
         *,
         price: Money | None = None,
@@ -150,17 +219,17 @@ def make_article():
         total_quantity: int = 100,
         quantity: int = 1,
         max_quantity_per_order: int = 10,
-    ) -> Article:
+    ) -> Product:
         if price is None:
             price = Money('1.99', EUR)
 
-        return Article(
-            id=ArticleID(generate_uuid()),
+        return Product(
+            id=ProductID(generate_uuid()),
             shop_id=ShopID(generate_token()),
-            item_number=ArticleNumber(generate_token()),
-            type_=ArticleType.other,
+            item_number=ProductNumber(generate_token()),
+            type_=ProductType.other,
             type_params={},
-            description=generate_token(),
+            name=generate_token(),
             price=price,
             tax_rate=Decimal('0.19'),
             available_from=available_from,
@@ -171,6 +240,7 @@ def make_article():
             not_directly_orderable=False,
             separate_order_required=False,
             processing_required=False,
+            archived=False,
         )
 
     return _wrapper
@@ -184,7 +254,7 @@ def orderer(make_user) -> Orderer:
         first_name='John',
         last_name='Wick',
         country='Germany',
-        zip_code='22999',
+        postal_code='22999',
         city='Büttenwarder',
         street='Deichweg 1',
     )

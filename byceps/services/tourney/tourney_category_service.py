@@ -2,19 +2,23 @@
 byceps.services.tourney.tourney_category_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
 from byceps.database import db
 from byceps.services.party.dbmodels import DbParty
 from byceps.services.party.models import PartyID
+from byceps.util.result import Err, Ok, Result
+from byceps.util.uuid import generate_uuid4
 
 from .dbmodels.tourney_category import DbTourneyCategory
+from .errors import (
+    TourneyCategoryAlreadyAtBottomError,
+    TourneyCategoryAlreadyAtTopError,
+)
 from .models import TourneyCategory, TourneyCategoryID
 
 
@@ -24,7 +28,9 @@ def create_category(party_id: PartyID, title: str) -> TourneyCategory:
     if db_party is None:
         raise ValueError(f'Unknown party ID "{party_id}"')
 
-    db_category = DbTourneyCategory(db_party.id, title)
+    category_id = TourneyCategoryID(generate_uuid4())
+
+    db_category = DbTourneyCategory(category_id, db_party.id, title)
     db_party.tourney_categories.append(db_category)
 
     db.session.commit()
@@ -44,38 +50,42 @@ def update_category(
     return _db_entity_to_category(db_category)
 
 
-def move_category_up(category_id: TourneyCategoryID) -> TourneyCategory:
+def move_category_up(
+    category_id: TourneyCategoryID,
+) -> Result[None, TourneyCategoryAlreadyAtTopError]:
     """Move a category upwards by one position."""
     db_category = _get_db_category(category_id)
 
     db_category_list = db_category.party.tourney_categories
 
     if db_category.position == 1:
-        raise ValueError('Category already is at the top.')
+        return Err(TourneyCategoryAlreadyAtTopError())
 
     db_popped_category = db_category_list.pop(db_category.position - 1)
     db_category_list.insert(db_popped_category.position - 2, db_popped_category)
 
     db.session.commit()
 
-    return _db_entity_to_category(db_category)
+    return Ok(None)
 
 
-def move_category_down(category_id: TourneyCategoryID) -> TourneyCategory:
+def move_category_down(
+    category_id: TourneyCategoryID,
+) -> Result[None, TourneyCategoryAlreadyAtBottomError]:
     """Move a category downwards by one position."""
     db_category = _get_db_category(category_id)
 
     db_category_list = db_category.party.tourney_categories
 
     if db_category.position == len(db_category_list):
-        raise ValueError('Category already is at the bottom.')
+        return Err(TourneyCategoryAlreadyAtBottomError())
 
-    popped_category = db_category_list.pop(db_category.position - 1)
-    db_category_list.insert(popped_category.position, popped_category)
+    db_popped_category = db_category_list.pop(db_category.position - 1)
+    db_category_list.insert(db_popped_category.position, db_popped_category)
 
     db.session.commit()
 
-    return _db_entity_to_category(db_category)
+    return Ok(None)
 
 
 def delete_category(category_id: TourneyCategoryID) -> None:
@@ -87,7 +97,7 @@ def delete_category(category_id: TourneyCategoryID) -> None:
 
 
 def find_category(category_id: TourneyCategoryID) -> TourneyCategory | None:
-    """Return the category with that id, or `None` if not found."""
+    """Return the category with that ID, or `None` if not found."""
     db_category = _find_db_category(category_id)
 
     if db_category is None:
@@ -97,7 +107,7 @@ def find_category(category_id: TourneyCategoryID) -> TourneyCategory | None:
 
 
 def get_category(category_id: TourneyCategoryID) -> TourneyCategory:
-    """Return the category with that id, or raise an exception if not found."""
+    """Return the category with that ID, or raise an exception if not found."""
     category = find_category(category_id)
 
     if category is None:

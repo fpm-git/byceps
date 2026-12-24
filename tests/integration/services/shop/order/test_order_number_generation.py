@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -11,15 +11,13 @@ from byceps.services.shop.order import order_sequence_service
 @pytest.fixture(scope='module')
 def shop1(make_brand, make_shop):
     brand = make_brand()
-
-    return make_shop(brand.id)
+    return make_shop(brand)
 
 
 @pytest.fixture(scope='module')
 def shop2(make_brand, make_shop):
     brand = make_brand()
-
-    return make_shop(brand.id)
+    return make_shop(brand)
 
 
 def test_generate_order_number_default(admin_app, shop1):

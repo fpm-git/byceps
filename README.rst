@@ -57,11 +57,10 @@ Other sites using BYCEPS:
 .. _OrgaTalk: https://www.orgatalk.de/
 
 
-Installation
-============
+Documentation
+=============
 
-See `installation instructions
-<https://byceps.readthedocs.io/en/latest/installation/index.html>`_.
+See `https://byceps.readthedocs.io/ <https://byceps.readthedocs.io/>`_.
 
 
 Code Status
@@ -71,7 +70,7 @@ Code Status
 |badge_rtd-build|
 |badge_scrutinizer-ci_coverage|
 |badge_scrutinizer-ci_quality-score|
-|badge_code-climate_maintainability|
+|badge_qlty_maintainability|
 
 
 .. |badge_github-action-test| image:: https://img.shields.io/github/actions/workflow/status/byceps/byceps/test.yml?branch=main
@@ -90,9 +89,9 @@ Code Status
    :alt: Scrutinizer Code Quality
    :target: https://scrutinizer-ci.com/g/byceps/byceps/?branch=main
 
-.. |badge_code-climate_maintainability| image:: https://codeclimate.com/github/codeclimate/codeclimate/badges/gpa.svg
-   :alt: Code Climate
-   :target: https://codeclimate.com/github/byceps/byceps
+.. |badge_qlty_maintainability| image:: https://qlty.sh/gh/byceps/projects/byceps/maintainability.svg
+   :alt: Qlty
+   :target: https://qlty.sh/gh/byceps/projects/byceps
 
 
 Author
@@ -109,3 +108,20 @@ BYCEPS is licensed under the `BSD 3-Clause "New" or "Revised" License
 <https://choosealicense.com/licenses/bsd-3-clause/>`_.
 
 The license text is provided in the `LICENSE <LICENSE>`_ file.
+
+
+Express Your Appreciation
+=========================
+
+Computers and LAN parties and the Internet are great.
+
+If you appreciate BYCEPS, please consider `gifting trees to the world
+<https://ecologi.com/homeworkprod>`_ via Ecologi to compensate nature a
+bit for the environmental impact of us enjoying LAN parties (or whatever
+reason makes sense to you).
+
+(And if you choose to sign up yourself, `this referral link
+<https://ecologi.com/homeworkprod?direct=true&r=659932316b887049d65bb503>`_
+will yield some extra sparkling trees for both of us.)
+
+Thank you.

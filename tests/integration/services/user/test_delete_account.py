@@ -1,22 +1,23 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
 from byceps.services.authz import authz_service
-from byceps.services.user import (
-    user_deletion_service,
-    user_log_service,
-    user_service,
-)
+from byceps.services.authz.models import PermissionID
+from byceps.services.user import user_command_service, user_service
+from byceps.services.user.log import user_log_service
 
 
 @pytest.fixture()
 def role(make_role):
+    permission = PermissionID('board.view_hidden')
     role = make_role()
-    authz_service.assign_permission_to_role('board.view_hidden', role.id)
+
+    authz_service.assign_permission_to_role(permission, role.id)
+
     return role
 
 
@@ -49,7 +50,7 @@ def test_delete_account(admin_app, role, make_user):
     assert user_before.detail.last_name is not None
     assert user_before.detail.date_of_birth is not None
     assert user_before.detail.country is not None
-    assert user_before.detail.zip_code is not None
+    assert user_before.detail.postal_code is not None
     assert user_before.detail.city is not None
     assert user_before.detail.street is not None
     assert user_before.detail.phone_number is not None
@@ -67,7 +68,7 @@ def test_delete_account(admin_app, role, make_user):
 
     # -------------------------------- #
 
-    user_deletion_service.delete_account(user, admin_user, reason=reason)
+    user_command_service.delete_account(user, admin_user, reason=reason)
 
     # -------------------------------- #
 
@@ -85,7 +86,7 @@ def test_delete_account(admin_app, role, make_user):
     assert user_after.detail.last_name is None
     assert user_after.detail.date_of_birth is None
     assert user_after.detail.country is None
-    assert user_after.detail.zip_code is None
+    assert user_after.detail.postal_code is None
     assert user_after.detail.city is None
     assert user_after.detail.street is None
     assert user_after.detail.phone_number is None
@@ -96,10 +97,7 @@ def test_delete_account(admin_app, role, make_user):
 
     user_enabled_log_entry = log_entries_after[-1]
     assert user_enabled_log_entry.event_type == 'user-deleted'
-    assert user_enabled_log_entry.data == {
-        'initiator_id': str(admin_user.id),
-        'reason': reason,
-    }
+    assert user_enabled_log_entry.data == {'reason': reason}
 
     # authorization
     assert authz_service.find_role_ids_for_user(user_id) == set()

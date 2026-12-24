@@ -2,15 +2,21 @@
 byceps.services.ticketing.dbmodels.ticket
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+if TYPE_CHECKING:
+    hybrid_property = property
+else:
+    from sqlalchemy.ext.hybrid import hybrid_property
+
+from sqlalchemy.orm import backref, Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey, UniqueConstraint
+from sqlalchemy.types import UnicodeText, Uuid
 
 from byceps.database import db
 from byceps.services.party.models import PartyID
@@ -18,15 +24,16 @@ from byceps.services.seating.dbmodels.seat import DbSeat
 from byceps.services.seating.models import SeatID
 from byceps.services.shop.order.models.number import OrderNumber
 from byceps.services.ticketing.models.ticket import (
+    ChairSource,
     TicketBundleID,
+    TicketCategory,
     TicketCategoryID,
     TicketCode,
     TicketID,
 )
-from byceps.services.user.dbmodels.user import DbUser
-from byceps.services.user.models.user import UserID
+from byceps.services.user.dbmodels import DbUser
+from byceps.services.user.models import UserID
 from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid7
 
 from .category import DbTicketCategory
 from .ticket_bundle import DbTicketBundle
@@ -43,85 +50,100 @@ class DbTicket(db.Model):
     """
 
     __tablename__ = 'tickets'
-    __table_args__ = (db.UniqueConstraint('party_id', 'code'),)
+    __table_args__ = (UniqueConstraint('party_id', 'code'),)
 
-    id: Mapped[TicketID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    id: Mapped[TicketID] = mapped_column(Uuid, primary_key=True)
+    created_at: Mapped[datetime]
     party_id: Mapped[PartyID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('parties.id'), index=True
+        UnicodeText, ForeignKey('parties.id'), index=True
     )
-    code: Mapped[str] = mapped_column(db.UnicodeText, index=True)
+    code: Mapped[str] = mapped_column(UnicodeText, index=True)
     bundle_id: Mapped[TicketBundleID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('ticket_bundles.id'), index=True
+        Uuid, ForeignKey('ticket_bundles.id'), index=True
     )
-    bundle: Mapped[DbTicketBundle | None] = relationship(
-        DbTicketBundle, backref='tickets'
-    )
+    bundle: Mapped[DbTicketBundle | None] = relationship(backref='tickets')
     category_id: Mapped[TicketCategoryID] = mapped_column(
-        db.Uuid,
-        db.ForeignKey('ticket_categories.id'),
+        Uuid,
+        ForeignKey('ticket_categories.id'),
         index=True,
     )
-    category: Mapped[DbTicketCategory] = relationship(DbTicketCategory)
+    category: Mapped[DbTicketCategory] = relationship()
     owned_by_id: Mapped[UserID] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id'), index=True
+        Uuid, ForeignKey('users.id'), index=True
     )
-    owned_by: Mapped[DbUser] = relationship(DbUser, foreign_keys=[owned_by_id])
+    owned_by: Mapped[DbUser] = relationship(foreign_keys=[owned_by_id])
     order_number: Mapped[OrderNumber | None] = mapped_column(
-        db.UnicodeText,
-        db.ForeignKey('shop_orders.order_number'),
+        UnicodeText,
+        ForeignKey('shop_orders.order_number'),
         index=True,
     )
     seat_managed_by_id: Mapped[UserID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id'), index=True
+        Uuid, ForeignKey('users.id'), index=True
     )
     seat_managed_by: Mapped[DbUser | None] = relationship(
-        DbUser, foreign_keys=[seat_managed_by_id]
+        foreign_keys=[seat_managed_by_id]
     )
     user_managed_by_id: Mapped[UserID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id'), index=True
+        Uuid, ForeignKey('users.id'), index=True
     )
     user_managed_by: Mapped[DbUser | None] = relationship(
-        DbUser, foreign_keys=[user_managed_by_id]
+        foreign_keys=[user_managed_by_id]
     )
     occupied_seat_id: Mapped[SeatID | None] = mapped_column(
-        db.Uuid,
-        db.ForeignKey('seats.id'),
+        Uuid,
+        ForeignKey('seats.id'),
         index=True,
         unique=True,
     )
     occupied_seat: Mapped[DbSeat | None] = relationship(
-        DbSeat, backref=db.backref('occupied_by_ticket', uselist=False)
+        backref=backref('occupied_by_ticket', uselist=False)
     )
     used_by_id: Mapped[UserID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id'), index=True
+        Uuid, ForeignKey('users.id'), index=True
     )
-    used_by: Mapped[DbUser | None] = relationship(
-        DbUser, foreign_keys=[used_by_id]
+    used_by: Mapped[DbUser | None] = relationship(foreign_keys=[used_by_id])
+    _chair_source: Mapped[str | None] = mapped_column(
+        'chair_source', UnicodeText
     )
-    revoked: Mapped[bool] = mapped_column(default=False)
-    user_checked_in: Mapped[bool] = mapped_column(default=False)
+    revoked: Mapped[bool]
+    user_checked_in: Mapped[bool]
 
     def __init__(
         self,
-        party_id: PartyID,
+        ticket_id: TicketID,
+        created_at: datetime,
+        category: TicketCategory,
         code: TicketCode,
-        category_id: TicketCategoryID,
         owned_by_id: UserID,
         *,
-        bundle: DbTicketBundle | None = None,
+        bundle_id: TicketBundleID | None = None,
         order_number: OrderNumber | None = None,
         used_by_id: UserID | None = None,
+        revoked: bool = False,
+        user_checked_in: bool = False,
     ) -> None:
-        self.party_id = party_id
+        self.id = ticket_id
+        self.created_at = created_at
+        self.party_id = category.party_id
         self.code = code
-        self.bundle = bundle
-        self.category_id = category_id
+        self.bundle_id = bundle_id
+        self.category_id = category.id
         self.owned_by_id = owned_by_id
         self.order_number = order_number
         self.used_by_id = used_by_id
+        self.chair_source = ChairSource.unknown
+        self.revoked = revoked
+        self.user_checked_in = user_checked_in
+
+    @hybrid_property
+    def chair_source(self) -> ChairSource:
+        return ChairSource.__members__.get(
+            self._chair_source, ChairSource.unknown
+        )
+
+    @chair_source.setter
+    def chair_source(self, chair_source: ChairSource) -> None:
+        self._chair_source = chair_source.name
 
     @property
     def belongs_to_bundle(self) -> bool:
@@ -161,6 +183,10 @@ class DbTicket(db.Model):
         return (
             (self.user_managed_by_id is None) and self.is_owned_by(user_id)
         ) or (self.user_managed_by_id == user_id)
+
+    def is_used_by(self, user_id: UserID) -> bool:
+        """Return `True` if the user is the user of this ticket."""
+        return (self.used_by_id is not None) and (self.used_by_id == user_id)
 
     def __repr__(self) -> str:
         def user(user: DbUser | None) -> str | None:

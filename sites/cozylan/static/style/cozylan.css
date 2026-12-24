@@ -64,6 +64,12 @@ body {
   grid-area: footer;
 }
 
+.box,
+.card,
+.notification {
+  background-color: transparent;
+}
+
 .container {
   padding-left: var(--page-gutter);
   padding-right: var(--page-gutter);
@@ -219,13 +225,12 @@ body {
 
 .homepage-block h2 {
   border-bottom: var(--border-color) solid 1px;
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
   padding-bottom: 0.75rem;
 }
 
 .homepage-block .continuative-link {
   border-top: var(--border-color) solid 1px;
-  margin-top: 1.25rem;
   padding-top: 0.75rem;
 }
 
@@ -249,16 +254,16 @@ main h1 {
 }
 
 .avatar.orga {
-  --overlay-image: url(/sites/cozylan/style/avatar-orga-overlay.svg);
+  --overlay-image: url(/static_sites/cozylan/style/avatar-orga-overlay.svg);
 }
 
 .button,
-.button.button--clear:hover {
+.button.is-clear:hover {
   background-color: var(--bg-color-light);
   border-color: var(--border-color);
 }
 
-.button.button--outlined:hover {
+.button.is-outlined:hover {
   background-color: var(--bg-color-light);
 }
 
@@ -283,7 +288,11 @@ main h1 {
   background-color: var(--primary-color);
 }
 
-table.index {
+ol.itemlist {
+  --itemlist-border-color: var(--border-color);
+}
+
+table {
   --table-border-color: var(--border-color);
 }
 

@@ -1,17 +1,15 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from moneyed import EUR
 import pytest
 
 from byceps.services.brand.models import Brand
 from byceps.services.email import email_footer_service
-from byceps.services.shop.cart.models import Cart
 from byceps.services.shop.shop.models import Shop
 from byceps.services.shop.storefront.models import Storefront
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 
 
 @pytest.fixture()
@@ -31,7 +29,7 @@ def email_footer_snippets(shop_brand: Brand, admin_user: User) -> None:
 
 @pytest.fixture()
 def shop(shop_brand: Brand, make_email_config, make_shop) -> Shop:
-    return make_shop(shop_brand.id)
+    return make_shop(shop_brand)
 
 
 @pytest.fixture()
@@ -41,8 +39,3 @@ def storefront(
     order_number_sequence = make_order_number_sequence(shop.id)
 
     return make_storefront(shop.id, order_number_sequence.id)
-
-
-@pytest.fixture()
-def empty_cart() -> Cart:
-    return Cart(EUR)

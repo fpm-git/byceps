@@ -1,44 +1,48 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from flask import Flask
+from datetime import datetime
+
+import pytest
 
 from byceps.announce.announce import build_announcement_request
-from byceps.events.tourney import (
-    TourneyParticipantDisqualifiedEvent,
-    TourneyParticipantEliminatedEvent,
-    TourneyParticipantReadyEvent,
-    TourneyParticipantWarnedEvent,
+from byceps.byceps_app import BycepsApp
+from byceps.services.tourney.events import (
+    EventTourneyParticipant,
+    TourneyMatchParticipantDisqualifiedEvent,
+    TourneyMatchParticipantEliminatedEvent,
+    TourneyMatchParticipantReadyEvent,
+    TourneyMatchParticipantWarnedEvent,
 )
+from byceps.services.tourney.models import BasicTourney, MatchID
 
-from tests.helpers import generate_token, generate_uuid
+from tests.helpers import generate_uuid
 
-from .helpers import assert_text, now
-
-
-OCCURRED_AT = now()
-TOURNEY_ID = str(generate_uuid())
-MATCH_ID = str(generate_uuid())
-PARTICIPANT_ID = generate_token()
-PARTICIPANT_NAME = 'Le Supern00bs'
+from .helpers import assert_text
 
 
-def test_announce_participant_ready(app: Flask, webhook_for_irc):
+MATCH_ID = MatchID(generate_uuid())
+
+
+def test_announce_participant_ready(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         '"Le Supern00bs" in tourney Burrito Blaster (3on3) is ready to play.'
     )
 
-    event = TourneyParticipantReadyEvent(
-        occurred_at=now(),
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Burrito Blaster (3on3)',
+    event = TourneyMatchParticipantReadyEvent(
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant_id=PARTICIPANT_ID,
-        participant_name=PARTICIPANT_NAME,
+        participant=participant,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -46,21 +50,24 @@ def test_announce_participant_ready(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_participant_eliminated(app: Flask, webhook_for_irc):
+def test_announce_participant_eliminated(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         '"Le Supern00bs" has been eliminated '
         'from tourney Burrito Blaster (3on3).'
     )
 
-    event = TourneyParticipantEliminatedEvent(
-        occurred_at=now(),
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Burrito Blaster (3on3)',
+    event = TourneyMatchParticipantEliminatedEvent(
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant_id=PARTICIPANT_ID,
-        participant_name=PARTICIPANT_NAME,
+        participant=participant,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -68,21 +75,24 @@ def test_announce_participant_eliminated(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_participant_warned(app: Flask, webhook_for_irc):
+def test_announce_participant_warned(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         '"Le Supern00bs" in tourney Burrito Blaster (3on3) '
         'has been warned. \x038,8 \x03'
     )
 
-    event = TourneyParticipantWarnedEvent(
-        occurred_at=now(),
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Burrito Blaster (3on3)',
+    event = TourneyMatchParticipantWarnedEvent(
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant_id=PARTICIPANT_ID,
-        participant_name=PARTICIPANT_NAME,
+        participant=participant,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -90,23 +100,39 @@ def test_announce_participant_warned(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_participant_disqualified(app: Flask, webhook_for_irc):
+def test_announce_participant_disqualified(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         '"Le Supern00bs" in tourney Burrito Blaster (3on3) '
         'has been disqualified. \x034,4 \x03'
     )
 
-    event = TourneyParticipantDisqualifiedEvent(
-        occurred_at=now(),
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Burrito Blaster (3on3)',
+    event = TourneyMatchParticipantDisqualifiedEvent(
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant_id=PARTICIPANT_ID,
-        participant_name=PARTICIPANT_NAME,
+        participant=participant,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
 
     assert_text(actual, expected_text)
+
+
+# helpers
+
+
+@pytest.fixture(scope='module')
+def tourney(make_basic_tourney) -> BasicTourney:
+    return make_basic_tourney(title='Burrito Blaster (3on3)')
+
+
+@pytest.fixture(scope='module')
+def participant(make_event_tourney_participant) -> EventTourneyParticipant:
+    return make_event_tourney_participant(name='Le Supern00bs')

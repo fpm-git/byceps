@@ -1,30 +1,33 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from flask import Flask
+from datetime import datetime
+
+import pytest
 
 from byceps.announce.announce import build_announcement_request
-from byceps.events.board import BoardPostingCreatedEvent, BoardTopicCreatedEvent
+from byceps.byceps_app import BycepsApp
+from byceps.services.board.events import (
+    BoardPostingCreatedEvent,
+    BoardTopicCreatedEvent,
+)
 from byceps.services.board.models import (
     BoardCategoryID,
     BoardID,
     PostingID,
     TopicID,
 )
-from byceps.services.brand.models import BrandID
-from byceps.services.user.models.user import UserID
+from byceps.services.core.events import EventBrand
+from byceps.services.user.models import User
 from byceps.services.webhooks.models import OutgoingWebhook
 
 from tests.helpers import generate_token, generate_uuid
 
-from .helpers import assert_text, build_webhook, now
+from .helpers import assert_text, build_webhook
 
 
-OCCURRED_AT = now()
-BRAND_ID = BrandID('acmecon')
-BRAND_TITLE = 'ACME Entertainment Convention'
 BOARD_ID = BoardID(generate_token())
 CATEGORY_1_ID = BoardCategoryID(generate_uuid())
 CATEGORY_1_TITLE = 'Category 1'
@@ -32,12 +35,11 @@ CATEGORY_2_ID = BoardCategoryID(generate_uuid())
 CATEGORY_2_TITLE = 'Category 2'
 TOPIC_ID = TopicID(generate_uuid())
 POSTING_ID = PostingID(generate_uuid())
-MODERATOR_ID = UserID(generate_uuid())
-MODERATOR_SCREEN_NAME = 'TheModerator'
-USER_ID = UserID(generate_uuid())
 
 
-def test_announce_topic_created(app: Flask):
+def test_announce_topic_created(
+    app: BycepsApp, now: datetime, author: User, brand: EventBrand
+):
     expected_url = f'https://website.test/board/topics/{TOPIC_ID}'
     expected_text = (
         '[Forum] RocketRandy has created topic '
@@ -46,15 +48,12 @@ def test_announce_topic_created(app: Flask):
     )
 
     event = BoardTopicCreatedEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=USER_ID,
-        initiator_screen_name='RocketRandy',
-        brand_id=BRAND_ID,
-        brand_title=BRAND_TITLE,
+        occurred_at=now,
+        initiator=author,
+        brand=brand,
         board_id=BOARD_ID,
         topic_id=TOPIC_ID,
-        topic_creator_id=USER_ID,
-        topic_creator_screen_name='RocketRandy',
+        topic_creator=author,
         topic_title='Cannot connect to the party network :(',
         url=expected_url,
     )
@@ -66,7 +65,9 @@ def test_announce_topic_created(app: Flask):
     assert_text(actual, expected_text)
 
 
-def test_announce_posting_created(app: Flask):
+def test_announce_posting_created(
+    app: BycepsApp, now: datetime, author: User, brand: EventBrand
+):
     expected_url = f'https://website.test/board/postings/{POSTING_ID}'
     expected_text = (
         '[Forum] RocketRandy replied in topic '
@@ -75,15 +76,12 @@ def test_announce_posting_created(app: Flask):
     )
 
     event = BoardPostingCreatedEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=USER_ID,
-        initiator_screen_name='RocketRandy',
-        brand_id=BRAND_ID,
-        brand_title=BRAND_TITLE,
+        occurred_at=now,
+        initiator=author,
+        brand=brand,
         board_id=BOARD_ID,
-        posting_creator_id=USER_ID,
-        posting_creator_screen_name='RocketRandy',
         posting_id=POSTING_ID,
+        posting_creator=author,
         topic_id=TOPIC_ID,
         topic_title='Cannot connect to the party network :(',
         topic_muted=False,
@@ -98,6 +96,16 @@ def test_announce_posting_created(app: Flask):
 
 
 # helpers
+
+
+@pytest.fixture(scope='module')
+def author(make_user) -> User:
+    return make_user(screen_name='RocketRandy')
+
+
+@pytest.fixture(scope='module')
+def brand(make_event_brand) -> EventBrand:
+    return make_event_brand()
 
 
 def build_board_webhook(board_id: BoardID) -> OutgoingWebhook:

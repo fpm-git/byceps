@@ -2,11 +2,13 @@
 byceps.services.shop.payment.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText
 
 from byceps.database import db
 from byceps.services.shop.storefront.models import StorefrontID
@@ -20,8 +22,8 @@ class DbPaymentGateway(db.Model):
 
     __tablename__ = 'shop_payment_gateways'
 
-    id: Mapped[str] = mapped_column(db.UnicodeText, primary_key=True)
-    name: Mapped[str] = mapped_column(db.UnicodeText, unique=True)
+    id: Mapped[str] = mapped_column(UnicodeText, primary_key=True)
+    name: Mapped[str] = mapped_column(UnicodeText, unique=True)
     enabled: Mapped[bool]
 
     def __init__(
@@ -41,11 +43,11 @@ class DbStorefrontPaymentGateway(db.Model):
     __tablename__ = 'shop_storefront_payment_gateways'
 
     storefront_id: Mapped[StorefrontID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('shop_storefronts.id'), primary_key=True
+        UnicodeText, ForeignKey('shop_storefronts.id'), primary_key=True
     )
     payment_gateway_id: Mapped[str] = mapped_column(
-        db.UnicodeText,
-        db.ForeignKey('shop_payment_gateways.id'),
+        UnicodeText,
+        ForeignKey('shop_payment_gateways.id'),
         primary_key=True,
     )
 

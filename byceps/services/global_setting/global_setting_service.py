@@ -2,11 +2,9 @@
 byceps.services.global_setting.global_setting_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
@@ -83,6 +81,6 @@ def get_settings() -> set[GlobalSetting]:
 
 def _db_entity_to_global_setting(db_setting: DbGlobalSetting) -> GlobalSetting:
     return GlobalSetting(
-        db_setting.name,
-        db_setting.value,
+        name=db_setting.name,
+        value=db_setting.value,
     )

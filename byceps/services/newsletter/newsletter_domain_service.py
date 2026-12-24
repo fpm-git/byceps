@@ -2,29 +2,25 @@
 byceps.services.newsletter.newsletter_domain_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
 
-from byceps.events.newsletter import (
+from byceps.services.user.models import User
+
+from .events import (
     SubscribedToNewsletterEvent,
     UnsubscribedFromNewsletterEvent,
 )
-from byceps.services.user.models.user import User
-
 from .models import List, SubscriptionState, SubscriptionUpdate
 
 
-def subscribe(
-    user: User, list_: List, expressed_at: datetime
+def subscribe_user_to_list(
+    user: User, list_: List, expressed_at: datetime, initiator: User
 ) -> tuple[SubscriptionUpdate, SubscribedToNewsletterEvent]:
     """Subscribe the user to that list."""
-    initiator = user
-
     subscription_update = SubscriptionUpdate(
         user_id=user.id,
         list_id=list_.id,
@@ -44,21 +40,17 @@ def _build_subscribed_to_newsletter_event(
 ) -> SubscribedToNewsletterEvent:
     return SubscribedToNewsletterEvent(
         occurred_at=expressed_at,
-        initiator_id=initiator.id,
-        initiator_screen_name=initiator.screen_name,
-        user_id=user.id,
-        user_screen_name=user.screen_name,
+        initiator=initiator,
+        user=user,
         list_id=list_.id,
         list_title=list_.title,
     )
 
 
-def unsubscribe(
-    user: User, list_: List, expressed_at: datetime
+def unsubscribe_user_from_list(
+    user: User, list_: List, expressed_at: datetime, initiator: User
 ) -> tuple[SubscriptionUpdate, UnsubscribedFromNewsletterEvent]:
     """Unsubscribe the user from that list."""
-    initiator = user
-
     subscription_update = SubscriptionUpdate(
         user_id=user.id,
         list_id=list_.id,
@@ -78,10 +70,8 @@ def _build_unsubscribed_from_newsletter_event(
 ) -> UnsubscribedFromNewsletterEvent:
     return UnsubscribedFromNewsletterEvent(
         occurred_at=expressed_at,
-        initiator_id=initiator.id,
-        initiator_screen_name=initiator.screen_name,
-        user_id=user.id,
-        user_screen_name=user.screen_name,
+        initiator=initiator,
+        user=user,
         list_id=list_.id,
         list_title=list_.title,
     )

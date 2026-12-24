@@ -2,19 +2,18 @@
 byceps.services.seating.dbmodels.area
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import ForeignKey, UniqueConstraint
+from sqlalchemy.types import UnicodeText, Uuid
 
 from byceps.database import db
 from byceps.services.party.models import PartyID
 from byceps.services.seating.models import SeatingAreaID
 from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid4
 
 
 class DbSeatingArea(db.Model):
@@ -26,24 +25,23 @@ class DbSeatingArea(db.Model):
 
     __tablename__ = 'seating_areas'
     __table_args__ = (
-        db.UniqueConstraint('party_id', 'slug'),
-        db.UniqueConstraint('party_id', 'title'),
+        UniqueConstraint('party_id', 'slug'),
+        UniqueConstraint('party_id', 'title'),
     )
 
-    id: Mapped[SeatingAreaID] = mapped_column(
-        db.Uuid, default=generate_uuid4, primary_key=True
-    )
+    id: Mapped[SeatingAreaID] = mapped_column(Uuid, primary_key=True)
     party_id: Mapped[PartyID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('parties.id'), index=True
+        UnicodeText, ForeignKey('parties.id'), index=True
     )
-    slug: Mapped[str] = mapped_column(db.UnicodeText)
-    title: Mapped[str] = mapped_column(db.UnicodeText)
-    image_filename: Mapped[str | None] = mapped_column(db.UnicodeText)
+    slug: Mapped[str] = mapped_column(UnicodeText)
+    title: Mapped[str] = mapped_column(UnicodeText)
+    image_filename: Mapped[str | None] = mapped_column(UnicodeText)
     image_width: Mapped[int | None]
     image_height: Mapped[int | None]
 
     def __init__(
         self,
+        area_id: SeatingAreaID,
         party_id: PartyID,
         slug: str,
         title: str,
@@ -52,6 +50,7 @@ class DbSeatingArea(db.Model):
         image_width: int | None = None,
         image_height: int | None = None,
     ) -> None:
+        self.id = area_id
         self.party_id = party_id
         self.slug = slug
         self.title = title

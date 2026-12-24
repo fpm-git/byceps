@@ -2,11 +2,9 @@
 byceps.services.guest_server.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 import ipaddress
@@ -14,6 +12,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import DateTime, UnicodeText, Uuid
 
 
 if TYPE_CHECKING:
@@ -23,8 +23,7 @@ else:
 
 from byceps.database import db
 from byceps.services.party.models import PartyID
-from byceps.services.user.models.user import UserID
-from byceps.util.instances import ReprBuilder
+from byceps.services.user.models import UserID
 
 from .models import AddressID, IPAddress, ServerID
 
@@ -35,7 +34,7 @@ class DbGuestServerSetting(db.Model):
     __tablename__ = 'guest_server_settings'
 
     party_id: Mapped[PartyID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('parties.id'), primary_key=True
+        UnicodeText, ForeignKey('parties.id'), primary_key=True
     )
     _netmask: Mapped[str | None] = mapped_column('netmask', postgresql.INET)
     _gateway: Mapped[str | None] = mapped_column('gateway', postgresql.INET)
@@ -45,7 +44,7 @@ class DbGuestServerSetting(db.Model):
     _dns_server2: Mapped[str | None] = mapped_column(
         'dns_server2', postgresql.INET
     )
-    domain: Mapped[str | None] = mapped_column(db.UnicodeText)
+    domain: Mapped[str | None] = mapped_column(UnicodeText)
 
     def __init__(self, party_id: PartyID) -> None:
         self.party_id = party_id
@@ -94,27 +93,22 @@ class DbGuestServerSetting(db.Model):
     def dns_server2(self, ip_address: IPAddress | None) -> None:
         self._dns_server2 = str(ip_address) if ip_address else None
 
-    def __repr__(self) -> str:
-        return ReprBuilder(self).add_with_lookup('party_id').build()
-
 
 class DbGuestServer(db.Model):
     """A guest server."""
 
     __tablename__ = 'guest_servers'
 
-    id: Mapped[ServerID] = mapped_column(db.Uuid, primary_key=True)
+    id: Mapped[ServerID] = mapped_column(Uuid, primary_key=True)
     party_id: Mapped[PartyID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('parties.id'), index=True
+        UnicodeText, ForeignKey('parties.id'), index=True
     )
     created_at: Mapped[datetime]
-    creator_id: Mapped[UserID] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id')
-    )
-    owner_id: Mapped[UserID] = mapped_column(db.Uuid, db.ForeignKey('users.id'))
-    description: Mapped[str | None] = mapped_column(db.UnicodeText)
-    notes_owner: Mapped[str | None] = mapped_column(db.UnicodeText)
-    notes_admin: Mapped[str | None] = mapped_column(db.UnicodeText)
+    creator_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    owner_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    description: Mapped[str | None] = mapped_column(UnicodeText)
+    notes_owner: Mapped[str | None] = mapped_column(UnicodeText)
+    notes_admin: Mapped[str | None] = mapped_column(UnicodeText)
     approved: Mapped[bool]
     checked_in_at: Mapped[datetime | None]
     checked_out_at: Mapped[datetime | None]
@@ -126,8 +120,8 @@ class DbGuestServer(db.Model):
         created_at: datetime,
         creator_id: UserID,
         owner_id: UserID,
-        description: str,
         *,
+        description: str | None = None,
         notes_owner: str | None = None,
         notes_admin: str | None = None,
     ) -> None:
@@ -143,27 +137,22 @@ class DbGuestServer(db.Model):
         self.checked_in_at = None
         self.checked_out_at = None
 
-    def __repr__(self) -> str:
-        return ReprBuilder(self).add_with_lookup('id').build()
-
 
 class DbGuestServerAddress(db.Model):
     """An guest server's IPv4 address and optional DNS name."""
 
     __tablename__ = 'guest_server_addresses'
 
-    id: Mapped[AddressID] = mapped_column(db.Uuid, primary_key=True)
+    id: Mapped[AddressID] = mapped_column(Uuid, primary_key=True)
     server_id: Mapped[ServerID] = mapped_column(
-        db.Uuid, db.ForeignKey('guest_servers.id'), index=True
+        Uuid, ForeignKey('guest_servers.id'), index=True
     )
-    server: Mapped[DbGuestServer] = relationship(
-        DbGuestServer, backref='addresses'
-    )
-    created_at: Mapped[datetime] = mapped_column(db.DateTime)
+    server: Mapped[DbGuestServer] = relationship(backref='addresses')
+    created_at: Mapped[datetime] = mapped_column(DateTime)
     _ip_address: Mapped[str | None] = mapped_column(
         'ip_address', postgresql.INET
     )
-    hostname: Mapped[str | None] = mapped_column(db.UnicodeText)
+    hostname: Mapped[str | None] = mapped_column(UnicodeText)
     _netmask: Mapped[str | None] = mapped_column('netmask', postgresql.INET)
     _gateway: Mapped[str | None] = mapped_column('gateway', postgresql.INET)
 
@@ -218,6 +207,3 @@ class DbGuestServerAddress(db.Model):
     @gateway.setter
     def gateway(self, ip_address: IPAddress | None) -> None:
         self._gateway = str(ip_address) if ip_address else None
-
-    def __repr__(self) -> str:
-        return ReprBuilder(self).add_with_lookup('id').build()

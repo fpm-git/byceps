@@ -2,16 +2,15 @@
 byceps.services.user_badge.user_badge_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
 from byceps.database import db
 from byceps.services.brand.models import BrandID
+from byceps.util.uuid import generate_uuid4
 
 from .dbmodels import DbBadge
 from .models import Badge, BadgeID
@@ -27,7 +26,10 @@ def create_badge(
     featured: bool = False,
 ) -> Badge:
     """Create a badge."""
+    badge_id = BadgeID(generate_uuid4())
+
     db_badge = DbBadge(
+        badge_id,
         slug,
         label,
         image_filename,
@@ -75,7 +77,7 @@ def delete_badge(badge_id: BadgeID) -> None:
 
 
 def find_badge(badge_id: BadgeID) -> Badge | None:
-    """Return the badge with that id, or `None` if not found."""
+    """Return the badge with that ID, or `None` if not found."""
     db_badge = db.session.get(DbBadge, badge_id)
 
     if db_badge is None:
@@ -85,7 +87,7 @@ def find_badge(badge_id: BadgeID) -> Badge | None:
 
 
 def get_badge(badge_id: BadgeID) -> Badge:
-    """Return the badge with that id, or raise an exception."""
+    """Return the badge with that ID, or raise an exception."""
     badge = find_badge(badge_id)
 
     if badge is None:
@@ -137,12 +139,12 @@ def _db_entity_to_badge(db_badge: DbBadge) -> Badge:
     image_url_path = f'/data/global/users/badges/{db_badge.image_filename}'
 
     return Badge(
-        db_badge.id,
-        db_badge.slug,
-        db_badge.label,
-        db_badge.description,
-        db_badge.image_filename,
-        image_url_path,
-        db_badge.brand_id,
-        db_badge.featured,
+        id=db_badge.id,
+        slug=db_badge.slug,
+        label=db_badge.label,
+        description=db_badge.description,
+        image_filename=db_badge.image_filename,
+        image_url_path=image_url_path,
+        brand_id=db_badge.brand_id,
+        featured=db_badge.featured,
     )

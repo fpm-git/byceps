@@ -2,28 +2,26 @@
 byceps.services.seating.seat_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
+from collections.abc import Iterable
 
-from collections.abc import Iterable, Iterator
 
-from sqlalchemy import delete, select
-
-from byceps.database import db
 from byceps.services.party.models import PartyID
-from byceps.services.ticketing.dbmodels.category import DbTicketCategory
 from byceps.services.ticketing.dbmodels.ticket import DbTicket
 from byceps.services.ticketing.models.ticket import (
     TicketCategory,
     TicketCategoryID,
+    TicketID,
 )
+from byceps.services.user import user_service
+from byceps.services.user.models import User, UserID
 
-from .dbmodels.area import DbSeatingArea
+from . import seat_domain_service, seat_repository
 from .dbmodels.seat import DbSeat
-from .models import Seat, SeatID, SeatingAreaID, SeatUtilization
+from .models import AreaSeat, Seat, SeatID, SeatingAreaID, SeatUtilization
 
 
 def create_seat(
@@ -37,121 +35,61 @@ def create_seat(
     type_: str | None = None,
 ) -> Seat:
     """Create a seat."""
-    db_seat = DbSeat(
+    seat = seat_domain_service.create_seat(
         area_id,
+        coord_x,
+        coord_y,
         category_id,
-        coord_x=coord_x,
-        coord_y=coord_y,
         rotation=rotation,
         label=label,
         type_=type_,
     )
 
-    db.session.add(db_seat)
-    db.session.commit()
+    seat_repository.create_seat(seat)
 
-    return _db_entity_to_seat(db_seat)
-
-
-def create_seats(seats: Iterator[Seat]) -> None:
-    """Create multiple seats at once."""
-    db_seats = [
-        DbSeat(
-            seat.area_id,
-            seat.category_id,
-            coord_x=seat.coord_x,
-            coord_y=seat.coord_y,
-            rotation=seat.rotation,
-            label=seat.label,
-            type_=seat.type_,
-        )
-        for seat in seats
-    ]
-
-    db.session.add_all(db_seats)
-    db.session.commit()
+    return seat
 
 
 def delete_seat(seat_id: SeatID) -> None:
     """Delete a seat."""
-    db.session.execute(delete(DbSeat).filter_by(id=seat_id))
-    db.session.commit()
+    seat_repository.delete_seat(seat_id)
 
 
 def count_occupied_seats_by_category(
     party_id: PartyID,
 ) -> list[tuple[TicketCategory, int]]:
     """Count occupied seats for the party, grouped by ticket category."""
-    subquery = (
-        select(DbSeat.id, DbSeat.category_id)
-        .join(DbTicket)
-        .filter_by(revoked=False)
-        .subquery()
-    )
-
-    rows = db.session.execute(
-        select(
-            DbTicketCategory.id,
-            DbTicketCategory.party_id,
-            DbTicketCategory.title,
-            db.func.count(subquery.c.id),
-        )
-        .outerjoin(subquery, DbTicketCategory.id == subquery.c.category_id)
-        .filter(DbTicketCategory.party_id == party_id)
-        .group_by(DbTicketCategory.id)
-        .order_by(DbTicketCategory.id)
-    ).all()
-
-    return [
-        (
-            TicketCategory(id=category_id, party_id=party_id, title=title),
-            occupied_seat_count,
-        )
-        for category_id, party_id, title, occupied_seat_count in rows
-    ]
+    return seat_repository.count_occupied_seats_by_category(party_id)
 
 
 def count_occupied_seats_for_party(party_id: PartyID) -> int:
     """Count occupied seats for the party."""
-    return db.session.scalar(
-        select(db.func.count(DbSeat.id))
-        .join(DbTicket)
-        .join(DbTicketCategory)
-        .filter(DbTicket.revoked == False)  # noqa: E712
-        .filter(DbTicketCategory.party_id == party_id)
-    )
+    return seat_repository.count_occupied_seats_for_party(party_id)
 
 
 def count_seats_for_party(party_id: PartyID) -> int:
     """Return the number of seats in seating areas for that party."""
-    return db.session.scalar(
-        select(db.func.count(DbSeat.id))
-        .join(DbSeatingArea)
-        .filter(DbSeatingArea.party_id == party_id)
-    )
+    return seat_repository.count_seats_for_party(party_id)
 
 
 def get_seat_utilization(party_id: PartyID) -> SeatUtilization:
     """Return how many seats of how many in total are occupied."""
-    occupied_seat_count = count_occupied_seats_for_party(party_id)
-    total_seat_count = count_seats_for_party(party_id)
+    occupied = count_occupied_seats_for_party(party_id)
+    total = count_seats_for_party(party_id)
 
-    return SeatUtilization(occupied_seat_count, total_seat_count)
+    return SeatUtilization(occupied=occupied, total=total)
 
 
 def aggregate_seat_utilizations(
     seat_utilizations: Iterable[SeatUtilization],
 ) -> SeatUtilization:
     """Aggregate multiple seat utilizations into one."""
-    return SeatUtilization(
-        occupied=sum(su.occupied for su in seat_utilizations),
-        total=sum(su.total for su in seat_utilizations),
-    )
+    return seat_domain_service.aggregate_seat_utilizations(seat_utilizations)
 
 
 def find_seat(seat_id: SeatID) -> Seat | None:
-    """Return the seat with that id, or `None` if not found."""
-    db_seat = db.session.get(DbSeat, seat_id)
+    """Return the seat with that ID, or `None` if not found."""
+    db_seat = seat_repository.find_seat(seat_id)
 
     if db_seat is None:
         return None
@@ -160,49 +98,73 @@ def find_seat(seat_id: SeatID) -> Seat | None:
 
 
 def get_seat(seat_id: SeatID) -> Seat:
-    """Return the seat with that id, or raise an exception."""
-    seat = find_seat(seat_id)
+    """Return the seat with that ID, or raise an exception."""
+    db_seat = seat_repository.get_seat(seat_id)
 
-    if seat is None:
-        raise ValueError(f'Unknown seat ID "{seat_id}"')
-
-    return seat
+    return _db_entity_to_seat(db_seat)
 
 
-def find_seats(seat_ids: set[SeatID]) -> set[Seat]:
+def get_seats(seat_ids: set[SeatID]) -> list[Seat]:
     """Return the seats with those IDs."""
     if not seat_ids:
-        return set()
+        return []
 
-    db_seats = db.session.scalars(
-        select(DbSeat).filter(DbSeat.id.in_(frozenset(seat_ids)))
-    ).all()
+    db_seats = seat_repository.get_seats(seat_ids)
 
-    return {_db_entity_to_seat(db_seat) for db_seat in db_seats}
+    return [_db_entity_to_seat(db_seat) for db_seat in db_seats]
 
 
-def get_seats_with_tickets_for_area(
-    area_id: SeatingAreaID,
-) -> list[tuple[Seat, DbTicket | None]]:
-    """Return the seats and their associated tickets (if available) for
-    that area.
+def get_area_seats(area_id: SeatingAreaID) -> list[AreaSeat]:
+    """Return the area's seats and their associated tickets (if
+    available) to create a visual representation from.
     """
-    db_seats = (
-        db.session.scalars(
-            select(DbSeat)
-            .filter_by(area_id=area_id)
-            .options(
-                db.joinedload(DbSeat.occupied_by_ticket),
-            )
-        )
-        .unique()
-        .all()
-    )
+    db_seats = seat_repository.get_seats_with_tickets_for_area(area_id)
 
-    return [
+    seats_with_db_tickets = [
         (_db_entity_to_seat(db_seat), db_seat.occupied_by_ticket)
         for db_seat in db_seats
     ]
+
+    db_tickets = [
+        db_ticket
+        for _, db_ticket in seats_with_db_tickets
+        if db_ticket is not None
+    ]
+    user_ids = {
+        db_ticket.used_by_id for db_ticket in db_tickets if db_ticket.used_by_id
+    }
+    users_by_id = user_service.get_users_indexed_by_id(
+        user_ids, include_avatars=True
+    )
+
+    return [
+        _build_area_seat(seat, db_ticket, users_by_id)
+        for seat, db_ticket in seats_with_db_tickets
+    ]
+
+
+def _build_area_seat(
+    seat: Seat, db_ticket: DbTicket | None, users_by_id: dict[UserID, User]
+) -> AreaSeat:
+    ticket_id: TicketID | None = None
+    user: User | None = None
+    if db_ticket:
+        ticket_id = db_ticket.id
+        user_id = db_ticket.used_by_id
+        if user_id:
+            user = users_by_id[user_id]
+
+    return AreaSeat(
+        id=seat.id,
+        coord_x=seat.coord_x,
+        coord_y=seat.coord_y,
+        rotation=seat.rotation,
+        label=seat.label,
+        type_=seat.type_,
+        blocked=seat.blocked,
+        occupied_by_ticket_id=ticket_id,
+        occupied_by_user=user,
+    )
 
 
 def _db_entity_to_seat(db_seat: DbSeat) -> Seat:
@@ -215,4 +177,8 @@ def _db_entity_to_seat(db_seat: DbSeat) -> Seat:
         category_id=db_seat.category_id,
         label=db_seat.label,
         type_=db_seat.type_,
+        blocked=db_seat.blocked,
+        occupied_by_ticket_id=db_seat.occupied_by_ticket.id
+        if db_seat.occupied_by_ticket
+        else None,
     )

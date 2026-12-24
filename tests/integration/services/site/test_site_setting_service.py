@@ -1,17 +1,17 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
 from byceps.services.site import site_service, site_setting_service
-from byceps.services.site.models import SiteSetting
+from byceps.services.site.models import SiteID, SiteSetting
 
 from tests.helpers import create_site
 
 
-SITE_ID = 'favorite-site'
+SITE_ID = SiteID('favorite-site')
 
 
 @pytest.fixture(scope='module')
@@ -127,9 +127,9 @@ def test_get_settings(site):
 
     all_settings_after_create = site_setting_service.get_settings(site_id)
     assert all_settings_after_create == {
-        SiteSetting(site_id, 'name6a', 'value6a'),
-        SiteSetting(site_id, 'name6b', 'value6b'),
-        SiteSetting(site_id, 'name6c', 'value6c'),
+        SiteSetting(site_id=site_id, name='name6a', value='value6a'),
+        SiteSetting(site_id=site_id, name='name6b', value='value6b'),
+        SiteSetting(site_id=site_id, name='name6c', value='value6c'),
     }
 
 

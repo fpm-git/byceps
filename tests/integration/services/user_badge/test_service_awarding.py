@@ -1,7 +1,9 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
+
+from uuid import UUID
 
 import pytest
 from sqlalchemy import delete
@@ -12,7 +14,7 @@ from byceps.services.user_badge import (
     user_badge_service,
 )
 from byceps.services.user_badge.dbmodels import DbBadgeAwarding
-from byceps.services.user_badge.models import QuantifiedBadgeAwarding
+from byceps.services.user_badge.models import BadgeID, QuantifiedBadgeAwarding
 
 
 @pytest.fixture(scope='module')
@@ -55,7 +57,7 @@ def awardings_scope():
 
 
 def test_count_awardings(
-    site_app,
+    database,
     user1,
     user2,
     user3,
@@ -82,8 +84,8 @@ def test_count_awardings(
     assert actual_relevant == {badge1.id: 4, badge2.id: 0, badge3.id: 2}
 
 
-def test_get_awardings_of_unknown_badge(site_app):
-    unknown_badge_id = '00000000-0000-0000-0000-000000000000'
+def test_get_awardings_of_unknown_badge(database):
+    unknown_badge_id = BadgeID(UUID('00000000-0000-0000-0000-000000000000'))
 
     actual = user_badge_awarding_service.get_awardings_of_badge(
         unknown_badge_id
@@ -92,7 +94,7 @@ def test_get_awardings_of_unknown_badge(site_app):
     assert actual == set()
 
 
-def test_get_awardings_of_unawarded_badge(site_app, badge3):
+def test_get_awardings_of_unawarded_badge(database, badge3):
     badge = badge3
 
     actual = user_badge_awarding_service.get_awardings_of_badge(badge.id)
@@ -101,7 +103,7 @@ def test_get_awardings_of_unawarded_badge(site_app, badge3):
 
 
 def test_get_awardings_of_badge(
-    site_app, user1, user2, badge1, awardings_scope
+    database, user1, user2, badge1, awardings_scope
 ):
     badge = badge1
 
@@ -112,8 +114,16 @@ def test_get_awardings_of_badge(
     actual = user_badge_awarding_service.get_awardings_of_badge(badge.id)
 
     assert actual == {
-        QuantifiedBadgeAwarding(badge.id, user1.id, 2),
-        QuantifiedBadgeAwarding(badge.id, user2.id, 1),
+        QuantifiedBadgeAwarding(
+            badge_id=badge.id,
+            awardee_id=user1.id,
+            quantity=2,
+        ),
+        QuantifiedBadgeAwarding(
+            badge_id=badge.id,
+            awardee_id=user2.id,
+            quantity=1,
+        ),
     }
 
 

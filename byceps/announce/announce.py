@@ -2,28 +2,33 @@
 byceps.announce.announce
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 from http import HTTPStatus
 from typing import Any
 
-from flask import current_app
-import requests
+import httpx
+import structlog
 
-from byceps.events.base import _BaseEvent
+from byceps.services.core.events import BaseEvent
 from byceps.services.webhooks import webhook_service
-from byceps.services.webhooks.models import AnnouncementRequest, OutgoingWebhook
+from byceps.services.webhooks.models import (
+    AnnouncementRequest,
+    OutgoingWebhook,
+    OutgoingWebhookFormat,
+)
 from byceps.util.jobqueue import enqueue, enqueue_at
 
 from .connections import get_signals, registry
 
 
 DEFAULT_WEBHOOK_TIMEOUT = 15
+
+
+log = structlog.get_logger()
 
 
 class WebhookError(Exception):
@@ -35,7 +40,7 @@ def enable_announcements() -> None:
         signal.connect(_receive_signal)
 
 
-def _receive_signal(sender, *, event: _BaseEvent | None = None) -> None:
+def _receive_signal(sender, *, event: BaseEvent | None = None) -> None:
     if event is None:
         return None
 
@@ -49,7 +54,7 @@ def get_event_names() -> set[str]:
     return registry.get_event_names()
 
 
-def get_name_for_event(event: _BaseEvent) -> str:
+def get_name_for_event(event: BaseEvent) -> str:
     """Return the name for the event type.
 
     Raise exception if no name is defined for the event type.
@@ -66,7 +71,7 @@ def _get_webhooks(event_name: str) -> list[OutgoingWebhook]:
     return webhooks
 
 
-def _handle_event(event: _BaseEvent, webhook: OutgoingWebhook) -> None:
+def _handle_event(event: BaseEvent, webhook: OutgoingWebhook) -> None:
     announcement_request = build_announcement_request(event, webhook)
     if announcement_request is None:
         return
@@ -75,7 +80,7 @@ def _handle_event(event: _BaseEvent, webhook: OutgoingWebhook) -> None:
 
 
 def build_announcement_request(
-    event: _BaseEvent, webhook: OutgoingWebhook
+    event: BaseEvent, webhook: OutgoingWebhook
 ) -> AnnouncementRequest | None:
     event_type = type(event)
 
@@ -119,35 +124,29 @@ def _assemble_request_data(
         text = text_prefix + text
 
     match webhook.format:
-        case 'discord':
+        case OutgoingWebhookFormat.discord:
             return {'content': text}
 
-        case 'weitersager':
-            channel = webhook.extra_fields.get('channel')
-            if not channel:
-                current_app.logger.warning(
-                    'No channel specified with IRC webhook.'
-                )
-
-            return {'channel': channel, 'text': text}
-
-        case 'mattermost':
-            return {'text': text}
-
-        case 'matrix':
+        case OutgoingWebhookFormat.matrix_webhook:
             key = webhook.extra_fields.get('key')
             if not key:
-                current_app.logger.warning(
-                    'No API key specified with Matrix webhook.'
-                )
+                log.warning('No API key specified with Matrix webhook.')
 
             room_id = webhook.extra_fields.get('room_id')
             if not room_id:
-                current_app.logger.warning(
-                    'No room ID specified with Matrix webhook.'
-                )
+                log.warning('No room ID specified with Matrix webhook.')
 
-            return {'key': key, 'room_id': room_id, 'text': text}
+            return {'key': key, 'room_id': room_id, 'body': text}
+
+        case OutgoingWebhookFormat.mattermost:
+            return {'text': text}
+
+        case OutgoingWebhookFormat.weitersager:
+            channel = webhook.extra_fields.get('channel')
+            if not channel:
+                log.warning('No channel specified with IRC webhook.')
+
+            return {'channel': channel, 'text': text}
 
         case _:
             return {}
@@ -165,7 +164,7 @@ def announce(announcement_request: AnnouncementRequest) -> None:
 
 def call_webhook(announcement_request: AnnouncementRequest) -> None:
     """Send HTTP request to the webhook."""
-    response = requests.post(
+    response = httpx.post(
         announcement_request.url,
         json=announcement_request.data,
         timeout=DEFAULT_WEBHOOK_TIMEOUT,
@@ -184,8 +183,8 @@ def call_webhook(announcement_request: AnnouncementRequest) -> None:
 
 
 _EXPECTED_RESPONSE_STATUS_CODES = {
-    'discord': HTTPStatus.NO_CONTENT,
-    'mattermost': HTTPStatus.OK,
-    'matrix': HTTPStatus.OK,
-    'weitersager': HTTPStatus.ACCEPTED,
+    OutgoingWebhookFormat.discord: HTTPStatus.NO_CONTENT,
+    OutgoingWebhookFormat.matrix_webhook: HTTPStatus.OK,
+    OutgoingWebhookFormat.mattermost: HTTPStatus.OK,
+    OutgoingWebhookFormat.weitersager: HTTPStatus.ACCEPTED,
 }

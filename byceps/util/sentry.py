@@ -6,37 +6,30 @@ Sentry_ integration
 
 .. _Sentry: https://sentry.io/
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 import os
 
 import sentry_sdk
-from sentry_sdk.integrations.flask import FlaskIntegration
-from sentry_sdk.integrations.redis import RedisIntegration
-from sentry_sdk.integrations.rq import RqIntegration
-from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 import structlog
 
 
 log = structlog.get_logger()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SentryAppConfig:
     dsn: str
     environment: str
-    app_mode: str
-    site_id: str | None
+    component: str
 
 
-def configure_sentry_from_env() -> None:
+def configure_sentry_from_env(component: str) -> None:
     """Initialize and configure the Sentry SDK based on the environment."""
-    config = get_sentry_app_config_from_env()
+    config = _get_sentry_app_config_from_env(component)
     if config is None:
         log.info('Sentry integration: disabled (no DSN configured)')
         return None
@@ -46,12 +39,11 @@ def configure_sentry_from_env() -> None:
     log.info(
         'Sentry integration: enabled',
         environment=config.environment,
-        app_mode=config.app_mode,
-        site_id=config.site_id,
+        component=component,
     )
 
 
-def get_sentry_app_config_from_env() -> SentryAppConfig | None:
+def _get_sentry_app_config_from_env(component: str) -> SentryAppConfig | None:
     """Attempt to obtain Sentry configuration from environment."""
     dsn = os.environ.get('SENTRY_DSN')
     if not dsn:
@@ -59,18 +51,10 @@ def get_sentry_app_config_from_env() -> SentryAppConfig | None:
 
     environment = os.environ.get('SENTRY_ENV', default='prod')
 
-    app_mode = os.environ.get('APP_MODE', 'base')
-
-    if app_mode == 'site':
-        site_id = os.environ.get('SITE_ID')
-    else:
-        site_id = None
-
     return SentryAppConfig(
         dsn=dsn,
         environment=environment,
-        app_mode=app_mode,
-        site_id=site_id,
+        component=component,
     )
 
 
@@ -79,15 +63,6 @@ def configure_sentry(config: SentryAppConfig) -> None:
     sentry_sdk.init(
         dsn=config.dsn,
         environment=config.environment,
-        integrations=[
-            FlaskIntegration(),
-            RedisIntegration(),
-            RqIntegration(),
-            SqlalchemyIntegration(),
-        ],
     )
 
-    sentry_sdk.set_tag('app_mode', config.app_mode)
-
-    if config.app_mode == 'site':
-        sentry_sdk.set_tag('site_id', config.site_id)
+    sentry_sdk.set_tag('component', config.component)

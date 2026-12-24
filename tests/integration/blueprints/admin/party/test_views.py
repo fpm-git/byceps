@@ -1,53 +1,55 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from datetime import datetime
 
 from byceps.services.party import party_service
+from byceps.services.party.models import PartyID
+
+
+BASE_URL = 'http://admin.acmecon.test'
 
 
 def test_index(party_admin_client, party):
-    url = '/parties/'
+    url = f'{BASE_URL}/parties/'
     response = party_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_index_for_brand(party_admin_client, brand, party):
-    url = f'/parties/brands/{brand.id}'
+    url = f'{BASE_URL}/parties/brands/{brand.id}'
     response = party_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_view(party_admin_client, party):
-    url = f'/parties/parties/{party.id}'
+    url = f'{BASE_URL}/parties/parties/{party.id}'
     response = party_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_create_form(party_admin_client, brand):
-    url = f'/parties/for_brand/{brand.id}/create'
+    url = f'{BASE_URL}/parties/for_brand/{brand.id}/create'
     response = party_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_create(party_admin_client, brand):
-    party_id = 'galant-2020'
+    party_id = PartyID('galant-2020')
     title = 'gaLANt 2020'
     max_ticket_quantity = 126
 
     assert party_service.find_party(party_id) is None
 
-    url = f'/parties/for_brand/{brand.id}'
+    url = f'{BASE_URL}/parties/for_brand/{brand.id}'
     form_data = {
         'id': party_id,
         'title': title,
         # Dates/times are local in UTC+02:00.
-        'starts_on': '2020-09-18',
-        'starts_at': '17:00',
-        'ends_on': '2020-09-20',
-        'ends_at': '13:00',
+        'starts_at': '2020-09-18T17:00',
+        'ends_at': '2020-09-20T13:00',
         'max_ticket_quantity': str(max_ticket_quantity),
     }
     response = party_admin_client.post(url, data=form_data)
@@ -62,6 +64,6 @@ def test_create(party_admin_client, brand):
 
 
 def test_update_form(party_admin_client, party):
-    url = f'/parties/parties/{party.id}/update'
+    url = f'{BASE_URL}/parties/parties/{party.id}/update'
     response = party_admin_client.get(url)
     assert response.status_code == 200

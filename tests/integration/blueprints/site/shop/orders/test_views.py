@@ -1,25 +1,23 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from moneyed import EUR
 import pytest
 
-from byceps.services.shop.cart.models import Cart
-from byceps.services.shop.order import order_checkout_service
 from byceps.services.shop.storefront.models import Storefront
 from byceps.services.site import site_service
+from byceps.services.site.models import SiteID
 from byceps.services.snippet import snippet_service
 
 from tests.helpers import create_site, http_client, log_in_user
-from tests.helpers.shop import create_shop_snippet
+from tests.helpers.shop import create_shop_snippet, place_order
 
 
 @pytest.fixture()
 def shop1(admin_app, make_brand, make_shop, admin_user):
     brand = make_brand()
-    shop = make_shop(brand.id)
+    shop = make_shop(brand)
     snippet_id = create_payment_instructions_snippet(shop.id, admin_user)
 
     yield shop
@@ -30,7 +28,7 @@ def shop1(admin_app, make_brand, make_shop, admin_user):
 @pytest.fixture()
 def shop2(admin_app, make_brand, make_shop):
     brand = make_brand()
-    shop = make_shop(brand.id)
+    shop = make_shop(brand)
 
     return shop
 
@@ -55,28 +53,32 @@ def storefront2(
 
 @pytest.fixture()
 def site1(brand, storefront1):
-    site = create_site('site1', brand.id, storefront_id=storefront1.id)
+    site_id = SiteID('site1')
+    site = create_site(site_id, brand.id, storefront_id=storefront1.id)
     yield site
     site_service.delete_site(site.id)
 
 
 @pytest.fixture()
 def site2(brand, storefront2):
-    site = create_site('site2', brand.id, storefront_id=storefront2.id)
+    site_id = SiteID('site2')
+    site = create_site(site_id, brand.id, storefront_id=storefront2.id)
     yield site
     site_service.delete_site(site.id)
 
 
 @pytest.fixture()
 def site1_app(site1, make_site_app):
-    app = make_site_app(site1.id)
+    server_name = 'site-for-orders-1.acmecon.test'
+    app = make_site_app(server_name, site1.id)
     with app.app_context():
         yield app
 
 
 @pytest.fixture()
 def site2_app(site2, make_site_app):
-    app = make_site_app(site2.id)
+    server_name = 'site-for-orders-2.acmecon.test'
+    app = make_site_app(server_name, site2.id)
     with app.app_context():
         yield app
 
@@ -92,15 +94,13 @@ def user2(make_user):
 
 
 @pytest.fixture()
-def order(make_orderer, storefront1, user1):
+def order(make_product, make_orderer, shop1, storefront1, user1):
+    product = make_product(storefront1.shop_id)
+
     orderer = make_orderer(user1)
-    cart = Cart(EUR)
+    products_with_quantity = [(product, 1)]
 
-    order, _ = order_checkout_service.place_order(
-        storefront1, orderer, cart
-    ).unwrap()
-
-    return order
+    return place_order(shop1, storefront1, orderer, products_with_quantity)
 
 
 def test_view_matching_user_and_site_and_shop(site1_app, order, user1):
@@ -138,7 +138,8 @@ def create_payment_instructions_snippet(shop_id, admin):
 def request_view(app, current_user, order_id):
     log_in_user(current_user.id)
 
-    url = f'/shop/orders/{order_id!s}'
+    server_name = app.config['SERVER_NAME']
+    url = f'http://{server_name}/shop/orders/{order_id}'
 
     with http_client(app, user_id=current_user.id) as client:
         response = client.get(url)

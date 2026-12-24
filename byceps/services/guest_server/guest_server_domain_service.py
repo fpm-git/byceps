@@ -2,23 +2,16 @@
 byceps.services.guest_server.guest_server_domain_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 import dataclasses
 
-from byceps.events.guest_server import (
-    GuestServerApprovedEvent,
-    GuestServerCheckedInEvent,
-    GuestServerCheckedOutEvent,
-    GuestServerRegisteredEvent,
-)
+from byceps.services.core.events import EventParty
 from byceps.services.party.models import Party
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util.result import Err, Ok, Result
 from byceps.util.uuid import generate_uuid7
 
@@ -31,6 +24,12 @@ from .errors import (
     PartyIsOverError,
     QuantityLimitReachedError,
     UserUsesNoTicketError,
+)
+from .events import (
+    GuestServerApprovedEvent,
+    GuestServerCheckedInEvent,
+    GuestServerCheckedOutEvent,
+    GuestServerRegisteredEvent,
 )
 from .models import (
     Address,
@@ -153,12 +152,9 @@ def _build_guest_server_registered_event(
 ) -> GuestServerRegisteredEvent:
     return GuestServerRegisteredEvent(
         occurred_at=server.created_at,
-        initiator_id=creator.id,
-        initiator_screen_name=creator.screen_name,
-        party_id=party.id,
-        party_title=party.title,
-        owner_id=owner.id,
-        owner_screen_name=owner.screen_name,
+        initiator=creator,
+        party=EventParty.from_party(party),
+        owner=owner,
         server_id=server.id,
     )
 
@@ -184,10 +180,8 @@ def _build_guest_server_approved_event(
 ) -> GuestServerApprovedEvent:
     return GuestServerApprovedEvent(
         occurred_at=occurred_at,
-        initiator_id=initiator.id,
-        initiator_screen_name=initiator.screen_name,
-        owner_id=server.owner.id,
-        owner_screen_name=server.owner.screen_name,
+        initiator=initiator,
+        owner=server.owner,
         server_id=server.id,
     )
 
@@ -224,10 +218,8 @@ def _build_guest_server_checked_in_event(
 ) -> GuestServerCheckedInEvent:
     return GuestServerCheckedInEvent(
         occurred_at=occurred_at,
-        initiator_id=initiator.id,
-        initiator_screen_name=initiator.screen_name,
-        owner_id=server.owner.id,
-        owner_screen_name=server.owner.screen_name,
+        initiator=initiator,
+        owner=server.owner,
         server_id=server.id,
     )
 
@@ -263,10 +255,8 @@ def _build_guest_server_checked_out_event(
 ) -> GuestServerCheckedOutEvent:
     return GuestServerCheckedOutEvent(
         occurred_at=occurred_at,
-        initiator_id=initiator.id,
-        initiator_screen_name=initiator.screen_name,
-        owner_id=server.owner.id,
-        owner_screen_name=server.owner.screen_name,
+        initiator=initiator,
+        owner=server.owner,
         server_id=server.id,
     )
 

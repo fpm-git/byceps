@@ -1,10 +1,22 @@
 """
-byceps.services.shop.order.errors
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+byceps.services.board.errors
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class BoardCategoryAlreadyAtBottomError:
+    pass
+
+
+@dataclass(frozen=True)
+class BoardCategoryAlreadyAtTopError:
+    pass
 
 
 class ReactionDeniedError:

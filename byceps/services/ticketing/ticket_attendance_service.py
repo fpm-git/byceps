@@ -2,11 +2,9 @@
 byceps.services.ticketing.ticket_attendance_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
@@ -20,7 +18,7 @@ from byceps.services.brand.models import BrandID
 from byceps.services.party import party_service
 from byceps.services.party.dbmodels import DbParty
 from byceps.services.party.models import Party, PartyID
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 from .dbmodels.archived_attendance import DbArchivedAttendance
 from .dbmodels.category import DbTicketCategory
@@ -34,6 +32,7 @@ def create_archived_attendance(user_id: UserID, party_id: PartyID) -> None:
     values = {
         'user_id': str(user_id),
         'party_id': str(party_id),
+        'created_at': datetime.utcnow(),
     }
 
     insert_ignore_on_conflict(table, values)
@@ -121,7 +120,9 @@ def get_attendee_ids_for_party(party_id: PartyID) -> set[UserID]:
         )
     ).all()
 
-    return set(list(ticket_user_ids) + list(archived_attendance_user_ids))
+    return set(
+        list(filter(None, ticket_user_ids)) + list(archived_attendance_user_ids)
+    )
 
 
 def get_top_attendees_for_brand(brand_id: BrandID) -> list[tuple[UserID, int]]:
@@ -207,7 +208,7 @@ def _get_top_archived_attendees_for_parties(
 
 
 def _merge_top_attendance_counts(
-    xs: list[Sequence[tuple[UserID, int]]]
+    xs: list[Sequence[tuple[UserID, int]]],
 ) -> Counter[UserID]:
     counter: Counter = Counter()
 

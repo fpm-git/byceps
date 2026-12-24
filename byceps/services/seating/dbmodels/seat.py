@@ -2,15 +2,15 @@
 byceps.services.seating.dbmodels.seat
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from typing import NamedTuple, TYPE_CHECKING
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText, Uuid
 
 
 if TYPE_CHECKING:
@@ -23,7 +23,6 @@ from byceps.services.seating.models import SeatID, SeatingAreaID
 from byceps.services.ticketing.dbmodels.category import DbTicketCategory
 from byceps.services.ticketing.models.ticket import TicketCategoryID
 from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid7
 
 from .area import DbSeatingArea
 
@@ -38,27 +37,27 @@ class DbSeat(db.Model):
 
     __tablename__ = 'seats'
 
-    id: Mapped[SeatID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[SeatID] = mapped_column(Uuid, primary_key=True)
     area_id: Mapped[SeatingAreaID] = mapped_column(
-        db.Uuid, db.ForeignKey('seating_areas.id'), index=True
+        Uuid, ForeignKey('seating_areas.id'), index=True
     )
-    area: Mapped[DbSeatingArea] = relationship(DbSeatingArea, backref='seats')
+    area: Mapped[DbSeatingArea] = relationship(backref='seats')
     coord_x: Mapped[int]
     coord_y: Mapped[int]
     rotation: Mapped[int | None]
     category_id: Mapped[TicketCategoryID] = mapped_column(
-        db.Uuid,
-        db.ForeignKey('ticket_categories.id'),
+        Uuid,
+        ForeignKey('ticket_categories.id'),
         index=True,
     )
-    category: Mapped[DbTicketCategory] = relationship(DbTicketCategory)
-    label: Mapped[str | None] = mapped_column(db.UnicodeText)
-    type_: Mapped[str | None] = mapped_column('type', db.UnicodeText)
+    category: Mapped[DbTicketCategory] = relationship()
+    label: Mapped[str | None] = mapped_column(UnicodeText)
+    type_: Mapped[str | None] = mapped_column('type', UnicodeText)
+    blocked: Mapped[bool]
 
     def __init__(
         self,
+        seat_id: SeatID,
         area_id: SeatingAreaID,
         category_id: TicketCategoryID,
         *,
@@ -67,7 +66,9 @@ class DbSeat(db.Model):
         rotation: int | None = None,
         label: str | None = None,
         type_: str | None = None,
+        blocked: bool = False,
     ) -> None:
+        self.id = seat_id
         self.area_id = area_id
         self.coord_x = coord_x
         self.coord_y = coord_y
@@ -75,6 +76,7 @@ class DbSeat(db.Model):
         self.category_id = category_id
         self.label = label
         self.type_ = type_
+        self.blocked = blocked
 
     @hybrid_property
     def coords(self) -> Point:

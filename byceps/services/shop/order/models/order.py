@@ -2,11 +2,9 @@
 byceps.services.shop.order.models.order
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,14 +15,14 @@ from uuid import UUID
 
 from moneyed import Money
 
-from byceps.services.shop.article.models import (
-    ArticleID,
-    ArticleNumber,
-    ArticleType,
+from byceps.services.shop.product.models import (
+    ProductID,
+    ProductNumber,
+    ProductType,
 )
 from byceps.services.shop.shop.models import ShopID
 from byceps.services.shop.storefront.models import StorefrontID
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 
 from .number import OrderNumber
 
@@ -67,36 +65,36 @@ PaymentState = Enum(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Address:
     country: str
-    zip_code: str
+    postal_code: str
     city: str
     street: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Orderer:
-    """Someone who orders articles."""
+    """Someone who orders products."""
 
     user: User
     company: str | None
     first_name: str
     last_name: str
     country: str
-    zip_code: str
+    postal_code: str
     city: str
     street: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class LineItem:
     id: LineItemID
     order_number: OrderNumber
-    article_id: ArticleID
-    article_number: ArticleNumber
-    article_type: ArticleType
-    description: str
+    product_id: ProductID
+    product_number: ProductNumber
+    product_type: ProductType
+    name: str
     unit_price: Money
     tax_rate: Decimal
     quantity: int
@@ -107,7 +105,7 @@ class LineItem:
     processing_state: LineItemProcessingState
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BaseOrder:
     id: OrderID
     created_at: datetime
@@ -122,7 +120,7 @@ class BaseOrder:
     is_overdue: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Order(BaseOrder):
     shop_id: ShopID
     storefront_id: StorefrontID
@@ -135,10 +133,15 @@ class Order(BaseOrder):
     is_invoiced: bool
     is_processing_required: bool
     is_processed: bool
-    cancelation_reason: str | None
+    cancellation_reason: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
+class PaidOrder(Order):
+    paid_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
 class AdminOrderListItem(BaseOrder):
     first_name: str
     last_name: str
@@ -147,6 +150,6 @@ class AdminOrderListItem(BaseOrder):
     is_processed: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SiteOrderListItem(BaseOrder):
     pass
