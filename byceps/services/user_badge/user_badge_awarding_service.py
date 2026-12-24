@@ -2,24 +2,25 @@
 byceps.services.user_badge.user_badge_awarding_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections import defaultdict
 
 from sqlalchemy import select
+import structlog
 
 from byceps.database import db
-from byceps.events.user_badge import UserBadgeAwardedEvent
-from byceps.services.user import user_log_service
-from byceps.services.user.models.log import UserLogEntry
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.log import user_log_service
+from byceps.services.user.log.models import UserLogEntry
+from byceps.services.user.models import User, UserID
+from byceps.util.result import Err, Ok, Result
 
 from . import user_badge_domain_service
 from .dbmodels import DbBadge, DbBadgeAwarding
+from .errors import BadgeAwardingFailedError
+from .events import UserBadgeAwardedEvent
 from .models import (
     Badge,
     BadgeAwarding,
@@ -29,17 +30,37 @@ from .models import (
 from .user_badge_service import _db_entity_to_badge, get_badges
 
 
+log = structlog.get_logger()
+
+
 def award_badge_to_user(
     badge: Badge, awardee: User, *, initiator: User | None = None
-) -> tuple[BadgeAwarding, UserBadgeAwardedEvent]:
+) -> Result[
+    tuple[BadgeAwarding, UserBadgeAwardedEvent], BadgeAwardingFailedError
+]:
     """Award the badge to the user."""
-    awarding, event, log_entry = user_badge_domain_service.award_badge(
+    awarding_result = user_badge_domain_service.award_badge(
         badge, awardee, initiator=initiator
     )
 
+    match awarding_result:
+        case Err(e):
+            log.error(
+                'User badge awarding failed',
+                badge_id=str(badge.id),
+                badge_label=badge.label,
+                awardee_id=str(awardee.id),
+                awardee_screen_name=awardee.screen_name,
+                initiator=initiator.screen_name if initiator else None,
+                error_details=e.message,
+            )
+            return Err(e)
+
+    awarding, event, log_entry = awarding_result.unwrap()
+
     _persist_awarding(awarding, log_entry)
 
-    return awarding, event
+    return Ok((awarding, event))
 
 
 def _persist_awarding(
@@ -63,13 +84,29 @@ def count_awardings() -> dict[BadgeID, int]:
     Because a badge can be awarded multiple times to a user, the number
     of awardings does not represent the number of awardees.
     """
-    rows = db.session.execute(
-        select(DbBadge.id, db.func.count(DbBadgeAwarding.id))
-        .outerjoin(DbBadgeAwarding)
-        .group_by(DbBadge.id)
-    ).all()
+    rows = (
+        db.session.execute(
+            select(DbBadge.id, db.func.count(DbBadgeAwarding.id))
+            .outerjoin(DbBadgeAwarding)
+            .group_by(DbBadge.id)
+        )
+        .tuples()
+        .all()
+    )
 
     return dict(rows)
+
+
+def count_badge_awardings_to_user(badge_id: BadgeID, awardee_id: UserID) -> int:
+    """Return the number of times the badge has been awarded to the user."""
+    return (
+        db.session.scalar(
+            select(db.func.count(DbBadgeAwarding.id))
+            .filter_by(badge_id=badge_id)
+            .filter_by(awardee_id=awardee_id)
+        )
+        or 0
+    )
 
 
 def get_awardings_of_badge(badge_id: BadgeID) -> set[QuantifiedBadgeAwarding]:
@@ -85,7 +122,11 @@ def get_awardings_of_badge(badge_id: BadgeID) -> set[QuantifiedBadgeAwarding]:
     ).all()
 
     return {
-        QuantifiedBadgeAwarding(badge_id, awardee_id, quantity)
+        QuantifiedBadgeAwarding(
+            badge_id=badge_id,
+            awardee_id=awardee_id,
+            quantity=quantity,
+        )
         for badge_id, awardee_id, quantity in rows
     }
 

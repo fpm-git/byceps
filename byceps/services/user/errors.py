@@ -2,7 +2,7 @@
 byceps.services.user.errors
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -26,3 +26,8 @@ class InvalidEmailAddressError:
 @dataclass(frozen=True)
 class AccountAlreadyInitializedError:
     """User account cannot be initialized as it has already been."""
+
+
+@dataclass(frozen=True)
+class NothingChangedError:
+    """An update was requested but no data has changed."""

@@ -2,33 +2,95 @@
 byceps.services.site_navigation.site_navigation_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterable
 
-from sqlalchemy import delete, select
-
-from byceps.database import db
+from byceps.services.site import site_service
 from byceps.services.site.models import SiteID
-from byceps.util.iterables import find, index_of
 from byceps.util.result import Err, Ok, Result
 
+from . import site_navigation_domain_service, site_navigation_repository
 from .dbmodels import DbNavItem, DbNavMenu
 from .models import (
-    _VIEW_TYPES,
     NavItem,
     NavItemID,
     NavItemTargetType,
     NavMenu,
-    NavMenuAggregate,
     NavMenuID,
     NavMenuTree,
-    ViewType,
+    NavMenuWithItems,
 )
+
+
+def copy_site_menu_trees(
+    source_site_id: SiteID, target_site_id: SiteID
+) -> Result[None, str]:
+    """Copy all menus and their items from one site to another."""
+    if not site_service.find_site(source_site_id):
+        return Err('Source site not found.')
+
+    source_menu_trees = get_menu_trees(source_site_id)
+    if not source_menu_trees:
+        return Err('Source site has no menus that could be copied.')
+
+    if not site_service.find_site(target_site_id):
+        return Err('Target site not found.')
+
+    if get_menu_trees(target_site_id):
+        return Err('Target site already has menus.')
+
+    for tree in source_menu_trees:
+        match copy_menu_tree(tree, target_site_id):
+            case Err(e):
+                return Err(e)
+
+    return Ok(None)
+
+
+def copy_menu_tree(
+    source_tree: NavMenuTree, target_site_id: SiteID
+) -> Result[None, str]:
+    """Copy a menu tree's menus and their items from one site to another."""
+    match copy_menu_with_items(source_tree.menu, target_site_id):
+        case Ok(target_root_menu):
+            pass
+        case Err(e):
+            return Err(e)
+
+    for source_menu in source_tree.submenus:
+        match copy_menu_with_items(
+            source_menu,
+            target_site_id,
+            target_parent_menu_id=target_root_menu.id,
+        ):
+            case Err(e):
+                return Err(e)
+
+    return Ok(None)
+
+
+def copy_menu_with_items(
+    source_menu: NavMenuWithItems,
+    target_site_id: SiteID,
+    *,
+    target_parent_menu_id: NavMenuID | None = None,
+) -> Result[NavMenu, str]:
+    """Copy a menu and its items to another site."""
+    target_menu = create_menu(
+        target_site_id,
+        source_menu.name,
+        source_menu.language_code,
+        hidden=source_menu.hidden,
+        parent_menu_id=target_parent_menu_id,
+    )
+    match copy_items(source_menu, target_menu.id):
+        case Err(e):
+            return Err(e)
+
+    return Ok(target_menu)
 
 
 def create_menu(
@@ -40,33 +102,53 @@ def create_menu(
     parent_menu_id: NavMenuID | None = None,
 ) -> NavMenu:
     """Create a menu."""
-    db_menu = DbNavMenu(
-        site_id, name, language_code, hidden, parent_menu_id=parent_menu_id
+    menu = site_navigation_domain_service.create_menu(
+        site_id, name, language_code, hidden, parent_menu_id
     )
-    db.session.add(db_menu)
-    db.session.commit()
 
-    return _db_entity_to_menu(db_menu)
+    site_navigation_repository.create_menu(menu)
+
+    return menu
 
 
 def update_menu(
-    menu_id: NavMenuID,
+    menu: NavMenu,
     name: str,
     language_code: str,
     hidden: bool,
 ) -> Result[NavMenu, str]:
     """Update a menu."""
+    updated_menu = site_navigation_domain_service.update_menu(
+        menu, name, language_code, hidden
+    )
 
-    def _update_menu(db_menu: DbNavMenu) -> DbNavMenu:
-        db_menu.name = name
-        db_menu.language_code = language_code
-        db_menu.hidden = hidden
+    return site_navigation_repository.update_menu(updated_menu).map(
+        lambda _: updated_menu
+    )
 
-        db.session.commit()
 
-        return db_menu
+def copy_items(
+    source_menu: NavMenuWithItems, target_menu_id: NavMenuID
+) -> Result[None, str]:
+    """Copy a menu's items to another menu."""
+    for source_item in source_menu.items:
+        match copy_item(source_item, target_menu_id):
+            case Err(e):
+                return Err(e)
 
-    return _get_db_menu(menu_id).map(_update_menu).map(_db_entity_to_menu)
+    return Ok(None)
+
+
+def copy_item(item: NavItem, target_menu_id: NavMenuID) -> Result[NavItem, str]:
+    """Copy a menu item to another menu."""
+    return create_item(
+        target_menu_id,
+        item.target_type,
+        item.target,
+        item.label,
+        item.current_page_id,
+        hidden=item.hidden,
+    )
 
 
 def create_item(
@@ -76,31 +158,18 @@ def create_item(
     label: str,
     current_page_id: str,
     *,
-    parent_item_id: NavItemID | None = None,
     hidden: bool = False,
 ) -> Result[NavItem, str]:
     """Create a menu item."""
+    item = site_navigation_domain_service.create_item(
+        menu_id, target_type, target, label, current_page_id, hidden
+    )
 
-    def _create_item(db_menu: DbNavMenu) -> DbNavMenu:
-        db_item = DbNavItem(
-            db_menu.id,
-            parent_item_id,
-            target_type,
-            target,
-            label,
-            current_page_id,
-            hidden,
-        )
-        db_menu.items.append(db_item)
-        db.session.commit()
-
-        return db_item
-
-    return _get_db_menu(menu_id).map(_create_item).map(_db_entity_to_item)
+    return site_navigation_repository.create_item(item).map(lambda _: item)
 
 
 def update_item(
-    item_id: NavItemID,
+    item: NavItem,
     target_type: NavItemTargetType,
     target: str,
     label: str,
@@ -108,29 +177,18 @@ def update_item(
     hidden: bool,
 ) -> Result[NavItem, str]:
     """Update a menu item."""
+    updated_item = site_navigation_domain_service.update_item(
+        item, target_type, target, label, current_page_id, hidden
+    )
 
-    def _update_item(db_item: DbNavItem) -> DbNavItem:
-        db_item.target_type = target_type
-        db_item.target = target
-        db_item.label = label
-        db_item.current_page_id = current_page_id
-        db_item.hidden = hidden
-
-        db.session.commit()
-
-        return db_item
-
-    return _get_db_item(item_id).map(_update_item).map(_db_entity_to_item)
+    return site_navigation_repository.update_item(updated_item).map(
+        lambda _: updated_item
+    )
 
 
 def delete_item(item_id: NavItemID) -> Result[None, str]:
     """Delete a menu item."""
-
-    def _delete_item(db_item: DbNavItem) -> None:
-        db.session.execute(delete(DbNavItem).where(DbNavItem.id == db_item.id))
-        db.session.commit()
-
-    return _get_db_item(item_id).map(_delete_item)
+    return site_navigation_repository.delete_item(item_id)
 
 
 def find_submenu_id_for_page(
@@ -141,18 +199,9 @@ def find_submenu_id_for_page(
     If the page is referenced from multiple submenus, the one whose name
     comes first in alphabetical order is chosen.
     """
-    return db.session.scalars(
-        select(DbNavItem.menu_id)
-        .join(DbNavMenu)
-        .filter(DbNavMenu.site_id == site_id)
-        .filter(DbNavMenu.language_code == language_code)
-        .filter(DbNavMenu.hidden == False)  # noqa: E712
-        .filter(DbNavMenu.parent_menu_id.is_not(None))  # submenus only
-        .filter(DbNavItem._target_type == NavItemTargetType.page.name)
-        .filter(DbNavItem.target == page_name)
-        .filter(DbNavItem.hidden == False)  # noqa: E712
-        .order_by(DbNavMenu.name)
-    ).first()
+    return site_navigation_repository.find_submenu_id_for_page(
+        site_id, language_code, page_name
+    )
 
 
 def find_submenu_id_for_view(
@@ -163,23 +212,14 @@ def find_submenu_id_for_view(
     If the view is referenced from multiple submenus, the one whose name
     comes first in alphabetical order is chosen.
     """
-    return db.session.scalars(
-        select(DbNavItem.menu_id)
-        .join(DbNavMenu)
-        .filter(DbNavMenu.site_id == site_id)
-        .filter(DbNavMenu.language_code == language_code)
-        .filter(DbNavMenu.hidden == False)  # noqa: E712
-        .filter(DbNavMenu.parent_menu_id.is_not(None))  # submenus only
-        .filter(DbNavItem._target_type == NavItemTargetType.view.name)
-        .filter(DbNavItem.target == view_name)
-        .filter(DbNavItem.hidden == False)  # noqa: E712
-        .order_by(DbNavMenu.name)
-    ).first()
+    return site_navigation_repository.find_submenu_id_for_view(
+        site_id, language_code, view_name
+    )
 
 
 def find_menu(menu_id: NavMenuID) -> NavMenu | None:
     """Return the menu, or `None` if not found."""
-    db_menu = _find_db_menu(menu_id)
+    db_menu = site_navigation_repository.find_menu(menu_id)
 
     if db_menu is None:
         return None
@@ -192,52 +232,34 @@ def get_menu(menu_id: NavMenuID) -> Result[NavMenu, str]:
 
     Return error if not found.
     """
-    return _get_db_menu(menu_id).map(_db_entity_to_menu)
+    return site_navigation_repository.get_menu(menu_id).map(_db_entity_to_menu)
 
 
-def _find_db_menu(menu_id: NavMenuID) -> DbNavMenu | None:
-    """Return the menu, or `None` if not found."""
-    return db.session.get(DbNavMenu, menu_id)
-
-
-def _get_db_menu(menu_id: NavMenuID) -> Result[DbNavMenu, str]:
-    """Return the menu.
-
-    Return error if not found.
-    """
-    db_menu = _find_db_menu(menu_id)
-
-    if db_menu is None:
-        return Err('Unknown menu ID')
-
-    return Ok(db_menu)
-
-
-def find_menu_aggregate(menu_id: NavMenuID) -> NavMenuAggregate | None:
-    """Return the menu aggregate, or `None` if not found."""
-    db_menu = _find_db_menu(menu_id)
-    if db_menu is None:
-        return None
-
-    db_items = db.session.scalars(
-        select(DbNavItem).filter(DbNavItem.menu_id == db_menu.id)
+def get_menu_with_unfiltered_items(menu: NavMenu) -> NavMenuWithItems:
+    """Return the menu with items."""
+    db_items = site_navigation_repository.get_items_for_menu_id_unfiltered(
+        menu.id
     )
+    items = _db_entities_to_items(db_items)
 
-    return _db_entity_to_menu_aggregate(db_menu, db_items)
+    return NavMenuWithItems.from_menu_and_items(menu, items)
 
 
 def get_menus(site_id: SiteID) -> list[NavMenu]:
     """Return the menus for this site."""
-    db_menus = db.session.scalars(
-        select(DbNavMenu).filter(DbNavMenu.site_id == site_id)
-    )
+    db_menus = site_navigation_repository.get_menus(site_id)
 
     return [_db_entity_to_menu(db_menu) for db_menu in db_menus]
 
 
 def get_menu_trees(site_id: SiteID) -> list[NavMenuTree]:
-    """Return the menu trees for this site."""
-    menus = get_menus(site_id)
+    """Return the menu trees with items for this site."""
+    menus = [
+        NavMenuWithItems.from_menu_and_items(
+            menu, get_menu_with_unfiltered_items(menu).items
+        )
+        for menu in get_menus(site_id)
+    ]
 
     trees = []
 
@@ -256,30 +278,12 @@ def get_menu_trees(site_id: SiteID) -> list[NavMenuTree]:
 
 def find_item(item_id: NavItemID) -> NavItem | None:
     """Return the menu item, or `None` if not found."""
-    db_item = _find_db_item(item_id)
+    db_item = site_navigation_repository.find_item(item_id)
 
     if db_item is None:
         return None
 
     return _db_entity_to_item(db_item)
-
-
-def _find_db_item(item_id: NavItemID) -> DbNavItem | None:
-    """Return the menu item, or `None` if not found."""
-    return db.session.get(DbNavItem, item_id)
-
-
-def _get_db_item(item_id: NavItemID) -> Result[DbNavItem, str]:
-    """Return the menu item.
-
-    Return error if not found.
-    """
-    db_item = _find_db_item(item_id)
-
-    if db_item is None:
-        return Err('Unknown item ID')
-
-    return Ok(db_item)
 
 
 def get_items_for_menu_id(menu_id: NavMenuID) -> list[NavItem]:
@@ -288,13 +292,7 @@ def get_items_for_menu_id(menu_id: NavMenuID) -> list[NavItem]:
     An empty list is returned if the menu does not exist, is hidden, or
     contains no visible items.
     """
-    db_items = db.session.scalars(
-        select(DbNavItem)
-        .join(DbNavMenu)
-        .filter(DbNavMenu.id == menu_id)
-        .filter(DbNavMenu.hidden == False)  # noqa: E712
-        .filter(DbNavItem.hidden == False)  # noqa: E712
-    )
+    db_items = site_navigation_repository.get_items_for_menu_id(menu_id)
 
     return _db_entities_to_items(db_items)
 
@@ -307,58 +305,21 @@ def get_items_for_menu(
     An empty list is returned if the menu does not exist, is hidden, or
     contains no visible items.
     """
-    db_items = db.session.scalars(
-        select(DbNavItem)
-        .join(DbNavMenu)
-        .filter(DbNavMenu.site_id == site_id)
-        .filter(DbNavMenu.name == name)
-        .filter(DbNavMenu.language_code == language_code)
-        .filter(DbNavMenu.hidden == False)  # noqa: E712
-        .filter(DbNavItem.hidden == False)  # noqa: E712
+    db_items = site_navigation_repository.get_items_for_menu(
+        site_id, name, language_code
     )
 
     return _db_entities_to_items(db_items)
 
 
-def move_item_up(item_id: NavItemID) -> Result[NavItem, str]:
+def move_item_up(item_id: NavItemID) -> Result[None, str]:
     """Move a menu item upwards by one position."""
-
-    def _move_item_up(db_item: DbNavItem) -> Result[DbNavItem, str]:
-        if db_item.position == 1:
-            return Err('Item is already at the top.')
-
-        item_list = db_item.menu.items
-        item_index = index_of(item_list, lambda x: x.id == db_item.id)
-        popped_item = item_list.pop(item_index)
-        item_list.insert(popped_item.position - 2, popped_item)
-
-        db.session.commit()
-
-        return Ok(db_item)
-
-    return _get_db_item(item_id).and_then(_move_item_up).map(_db_entity_to_item)
+    return site_navigation_repository.move_item_up(item_id)
 
 
-def move_item_down(item_id: NavItemID) -> Result[NavItem, str]:
+def move_item_down(item_id: NavItemID) -> Result[None, str]:
     """Move a menu item downwards by one position."""
-
-    def _move_item_down(db_item: DbNavItem) -> Result[DbNavItem, str]:
-        item_list = db_item.menu.items
-
-        if db_item.position == len(item_list):
-            return Err('Item is already at the bottom.')
-
-        item_index = index_of(item_list, lambda x: x.id == db_item.id)
-        popped_item = item_list.pop(item_index)
-        item_list.insert(popped_item.position, popped_item)
-
-        db.session.commit()
-
-        return Ok(db_item)
-
-    return (
-        _get_db_item(item_id).and_then(_move_item_down).map(_db_entity_to_item)
-    )
+    return site_navigation_repository.move_item_down(item_id)
 
 
 def _db_entity_to_menu(db_menu: DbNavMenu) -> NavMenu:
@@ -389,30 +350,3 @@ def _db_entities_to_items(db_items: Iterable[DbNavItem]) -> list[NavItem]:
     items = [_db_entity_to_item(db_item) for db_item in db_items]
     items.sort(key=lambda item: item.position)
     return items
-
-
-def _db_entity_to_menu_aggregate(
-    db_menu: DbNavMenu, db_items: Iterable[DbNavItem]
-) -> NavMenuAggregate:
-    menu = _db_entity_to_menu(db_menu)
-    items = _db_entities_to_items(db_items)
-
-    return NavMenuAggregate(
-        id=menu.id,
-        site_id=menu.site_id,
-        name=menu.name,
-        language_code=menu.language_code,
-        hidden=menu.hidden,
-        parent_menu_id=menu.parent_menu_id,
-        items=items,
-    )
-
-
-def get_view_types() -> list[ViewType]:
-    """Return the available view types."""
-    return list(_VIEW_TYPES)
-
-
-def find_view_type_by_name(name: str) -> ViewType | None:
-    """Return the view type with that name, or `None` if not found."""
-    return find(_VIEW_TYPES, lambda view_type: view_type.name == name)

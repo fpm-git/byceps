@@ -2,39 +2,38 @@
 byceps.services.user.user_email_address_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from flask_babel import gettext
+from flask_babel import force_locale, gettext
 
 from byceps.database import db
-from byceps.events.user import (
-    UserEmailAddressChangedEvent,
-    UserEmailAddressConfirmedEvent,
-    UserEmailAddressInvalidatedEvent,
-)
 from byceps.services.email import email_config_service, email_service
 from byceps.services.email.models import NameAndAddress
 from byceps.services.site import site_service
 from byceps.services.site.models import SiteID
 from byceps.services.user import (
     user_command_service,
-    user_domain_service,
-    user_log_service,
+    user_email_address_domain_service,
     user_service,
 )
-from byceps.services.user.models.log import UserLogEntry
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.log import user_log_service
+from byceps.services.user.log.models import UserLogEntry
+from byceps.services.user.models import User, UserID
 from byceps.services.verification_token import verification_token_service
 from byceps.services.verification_token.models import (
     EmailAddressChangeToken,
     EmailAddressConfirmationToken,
 )
-from byceps.util.l10n import force_user_locale
+from byceps.util.l10n import get_default_locale
 from byceps.util.result import Err, Ok, Result
+
+from .events import (
+    UserEmailAddressChangedEvent,
+    UserEmailAddressConfirmedEvent,
+    UserEmailAddressInvalidatedEvent,
+)
 
 
 def send_email_address_confirmation_email_for_site(
@@ -70,7 +69,9 @@ def send_email_address_confirmation_email(
         f'confirmation/{confirmation_token.token}'
     )
 
-    with force_user_locale(user):
+    locale = user_service.find_locale(user.id) or get_default_locale()
+
+    with force_locale(locale):
         recipient_screen_name = _get_user_screen_name_or_fallback(user)
         subject = gettext(
             '%(screen_name)s, please verify your email address',
@@ -116,7 +117,7 @@ def confirm_email_address(
     """Confirm the email address of the user account."""
     current_email_address = user_service.get_email_address_data(user.id)
 
-    result = user_domain_service.confirm_email_address(
+    result = user_email_address_domain_service.confirm_email_address(
         user, current_email_address, email_address_to_confirm
     )
 
@@ -154,8 +155,10 @@ def invalidate_email_address(
     """
     email_address = user_service.get_email_address_data(user.id)
 
-    invalidation_result = user_domain_service.invalidate_email_address(
-        user, email_address, reason, initiator=initiator
+    invalidation_result = (
+        user_email_address_domain_service.invalidate_email_address(
+            user, email_address, reason, initiator=initiator
+        )
     )
 
     if invalidation_result.is_err():
@@ -208,11 +211,12 @@ def send_email_address_change_email(
         user, new_email_address
     )
     confirmation_url = (
-        f'https://{server_name}/users/email_address/'
-        f'change/{change_token.token}'
+        f'https://{server_name}/users/email_address/change/{change_token.token}'
     )
 
-    with force_user_locale(user):
+    locale = user_service.find_locale(user.id) or get_default_locale()
+
+    with force_locale(locale):
         recipient_screen_name = _get_user_screen_name_or_fallback(user)
         subject = gettext(
             '%(screen_name)s, please verify your email address',

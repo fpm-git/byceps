@@ -1,34 +1,30 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from flask import Flask
+from datetime import datetime
 
 from byceps.announce.announce import build_announcement_request
-from byceps.events.authn import PasswordUpdatedEvent, UserLoggedInEvent
-from byceps.services.site.models import SiteID
-from byceps.services.user.models.user import UserID
+from byceps.byceps_app import BycepsApp
+from byceps.services.authn.events import (
+    PasswordUpdatedEvent,
+    UserLoggedInToAdminEvent,
+    UserLoggedInToSiteEvent,
+)
 
-from tests.helpers import generate_uuid
-
-from .helpers import assert_text, now
-
-
-OCCURRED_AT = now()
-ADMIN_ID = UserID(generate_uuid())
-USER_ID = UserID(generate_uuid())
+from .helpers import assert_text
 
 
-def test_password_updated_announced(app: Flask, webhook_for_irc):
+def test_password_updated_announced(
+    app: BycepsApp, now: datetime, make_user, webhook_for_irc
+):
     expected_text = 'AuthAdmin has updated the password for ForgetfulFred.'
 
     event = PasswordUpdatedEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=ADMIN_ID,
-        initiator_screen_name='AuthAdmin',
-        user_id=USER_ID,
-        user_screen_name='ForgetfulFred',
+        occurred_at=now,
+        initiator=make_user(screen_name='AuthAdmin'),
+        user=make_user(screen_name='ForgetfulFred'),
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -36,15 +32,18 @@ def test_password_updated_announced(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_user_logged_in_into_admin_app_announced(app: Flask, webhook_for_irc):
-    expected_text = 'Logvogel has logged in.'
+def test_user_logged_in_to_admin_app_announced(
+    app: BycepsApp, now: datetime, make_user, webhook_for_irc
+):
+    expected_text = 'Logvogel has logged in to administration.'
 
-    event = UserLoggedInEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=USER_ID,
-        initiator_screen_name='Logvogel',
-        site_id=None,
-        site_title=None,
+    user = make_user(screen_name='Logvogel')
+
+    event = UserLoggedInToAdminEvent(
+        occurred_at=now,
+        initiator=user,
+        user=user,
+        ip_address=None,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -52,15 +51,23 @@ def test_user_logged_in_into_admin_app_announced(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_user_logged_in_into_site_app_announced(app: Flask, webhook_for_irc):
-    expected_text = 'Logvogel has logged in on site "ACMECon 2014 website".'
+def test_user_logged_in_to_site_app_announced(
+    app: BycepsApp,
+    now: datetime,
+    make_event_site,
+    make_user,
+    webhook_for_irc,
+):
+    expected_text = 'Logvogel has logged in to site "ACMECon 2014 website".'
 
-    event = UserLoggedInEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=USER_ID,
-        initiator_screen_name='Logvogel',
-        site_id=SiteID('acmecon-2014'),
-        site_title='ACMECon 2014 website',
+    user = make_user(screen_name='Logvogel')
+
+    event = UserLoggedInToSiteEvent(
+        occurred_at=now,
+        initiator=user,
+        user=user,
+        ip_address=None,
+        site=make_event_site(title='ACMECon 2014 website'),
     )
 
     actual = build_announcement_request(event, webhook_for_irc)

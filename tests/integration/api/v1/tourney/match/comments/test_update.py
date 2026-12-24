@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -46,7 +46,7 @@ def test_update_nonexistent_comment(api_client, api_client_authz_header, user):
 
 
 @pytest.fixture()
-def match(api_app):
+def match(database):
     return tourney_match_service.create_match()
 
 
@@ -60,7 +60,7 @@ def comment(match, user):
 def request_comment_update(
     api_client, api_client_authz_header, comment_id, editor_id
 ):
-    url = f'/v1/tourney/match_comments/{comment_id}'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment_id}'
 
     headers = [api_client_authz_header]
     json_data = {

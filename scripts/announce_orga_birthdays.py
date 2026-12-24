@@ -1,10 +1,8 @@
-#!/usr/bin/env python
-
 """Wish orgas a happy birthday.
 
 Meant to be called by a daily cronjob or similar mechanism.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 

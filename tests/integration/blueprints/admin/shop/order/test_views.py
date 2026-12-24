@@ -1,39 +1,40 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from collections.abc import Iterable
 from unittest.mock import patch
 
-from flask import Flask
-from moneyed import EUR
 import pytest
 
+from byceps.byceps_app import BycepsApp
 from byceps.database import db
-from byceps.events.shop import ShopOrderCanceledEvent, ShopOrderPaidEvent
-from byceps.services.shop.article import article_service
-from byceps.services.shop.article.models import (
-    Article,
-    ArticleID,
-    ArticleNumber,
-)
-from byceps.services.shop.cart.models import Cart
-from byceps.services.shop.order import order_checkout_service, order_service
+from byceps.services.shop.order import order_service
 from byceps.services.shop.order.dbmodels.order import DbOrder
+from byceps.services.shop.order.events import (
+    ShopOrderCanceledEvent,
+    ShopOrderPaidEvent,
+)
 from byceps.services.shop.order.models.order import (
-    Order,
     Orderer,
     OrderID,
     PaymentState,
 )
+from byceps.services.shop.product import product_service
+from byceps.services.shop.product.models import (
+    Product,
+    ProductID,
+    ProductNumber,
+)
 from byceps.services.shop.shop.models import Shop
 from byceps.services.shop.storefront.models import Storefront
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.models import User, UserID
 
 from tests.helpers import log_in_user
+from tests.helpers.shop import place_order
+
+
+BASE_URL = 'http://admin.acmecon.test'
 
 
 @pytest.fixture(scope='package')
@@ -50,37 +51,47 @@ def shop_order_admin(make_admin) -> User:
 
 @pytest.fixture(scope='package')
 def shop_order_admin_client(
-    make_client, admin_app: Flask, shop_order_admin: User
+    make_client, admin_app: BycepsApp, shop_order_admin: User
 ):
     return make_client(admin_app, user_id=shop_order_admin.id)
 
 
 @pytest.fixture()
-def article1(make_article, shop: Shop) -> Article:
-    return make_article(
+def product1(make_product, shop: Shop) -> Product:
+    return make_product(
         shop.id,
-        item_number=ArticleNumber('item-001'),
-        description='Item #1',
+        item_number=ProductNumber('item-001'),
+        name='Item #1',
         total_quantity=8,
     )
 
 
 @pytest.fixture()
-def article2(make_article, shop: Shop) -> Article:
-    return make_article(
+def product2(make_product, shop: Shop) -> Product:
+    return make_product(
         shop.id,
-        item_number=ArticleNumber('item-002'),
-        description='Item #2',
+        item_number=ProductNumber('item-002'),
+        name='Item #2',
         total_quantity=8,
     )
 
 
 @pytest.fixture()
-def article3(make_article, shop: Shop) -> Article:
-    return make_article(
+def product3(make_product, shop: Shop) -> Product:
+    return make_product(
         shop.id,
-        item_number=ArticleNumber('item-003'),
-        description='Item #3',
+        item_number=ProductNumber('item-003'),
+        name='Item #3',
+        total_quantity=8,
+    )
+
+
+@pytest.fixture()
+def product4(make_product, shop: Shop) -> Product:
+    return make_product(
+        shop.id,
+        item_number=ProductNumber('item-004'),
+        name='Item #4',
         total_quantity=8,
     )
 
@@ -95,31 +106,32 @@ def orderer(make_orderer, orderer_user: User) -> Orderer:
     return make_orderer(orderer_user)
 
 
-@patch('byceps.signals.shop.order_canceled.send')
-@patch('byceps.blueprints.admin.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_canceled.send')
+@patch('byceps.services.shop.order.blueprints.admin.views.order_email_service')
 def test_cancel_before_paid(
     order_email_service_mock,
     order_canceled_signal_send_mock,
+    shop: Shop,
     storefront: Storefront,
-    article1: Article,
+    product1: Product,
     shop_order_admin: User,
     orderer_user: User,
     orderer: Orderer,
     shop_order_admin_client,
 ):
-    article = article1
+    product = product1
 
-    quantified_articles_to_order = [(article, 3)]
+    products_with_quantity = [(product, 3)]
     placed_order = place_order(
-        storefront, orderer, quantified_articles_to_order
+        shop, storefront, orderer, products_with_quantity
     )
     db_order_before = get_db_order(placed_order.id)
 
-    assert get_article_quantity(article.id) == 5
+    assert get_product_quantity(product.id) == 5
 
     assert_payment_is_open(db_order_before)
 
-    url = f'/shop/orders/{db_order_before.id}/cancel'
+    url = f'{BASE_URL}/shop/orders/{db_order_before.id}/cancel'
     form_data = {
         'reason': 'Dein Vorname ist albern!',
         'send_email': 'y',
@@ -135,7 +147,7 @@ def test_cancel_before_paid(
         shop_order_admin.id,
     )
 
-    assert get_article_quantity(article.id) == 8
+    assert get_product_quantity(product.id) == 8
 
     order_afterwards = order_service.get_order(placed_order.id)
 
@@ -143,38 +155,38 @@ def test_cancel_before_paid(
         order_afterwards
     )
 
+    assert db_order_afterwards.payment_state_updated_at is not None
     event = ShopOrderCanceledEvent(
         occurred_at=db_order_afterwards.payment_state_updated_at,
-        initiator_id=shop_order_admin.id,
-        initiator_screen_name=shop_order_admin.screen_name,
+        initiator=shop_order_admin,
         order_id=placed_order.id,
         order_number=placed_order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
     )
     order_canceled_signal_send_mock.assert_called_once_with(None, event=event)
 
 
-@patch('byceps.signals.shop.order_canceled.send')
-@patch('byceps.blueprints.admin.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_canceled.send')
+@patch('byceps.services.shop.order.blueprints.admin.views.order_email_service')
 def test_cancel_before_paid_without_sending_email(
     order_email_service_mock,
     order_canceled_signal_send_mock,
+    shop: Shop,
     storefront: Storefront,
-    article2: Article,
+    product2: Product,
     shop_order_admin: User,
     orderer_user: User,
     orderer: Orderer,
     shop_order_admin_client,
 ):
-    article = article2
+    product = product2
 
-    quantified_articles_to_order = [(article, 3)]
+    products_with_quantity = [(product, 3)]
     placed_order = place_order(
-        storefront, orderer, quantified_articles_to_order
+        shop, storefront, orderer, products_with_quantity
     )
 
-    url = f'/shop/orders/{placed_order.id}/cancel'
+    url = f'{BASE_URL}/shop/orders/{placed_order.id}/cancel'
     form_data = {
         'reason': 'Dein Vorname ist albern!',
         # Sending e-mail is not requested.
@@ -187,35 +199,41 @@ def test_cancel_before_paid_without_sending_email(
     # No e-mail should be send.
     order_email_service_mock.send_email_for_canceled_order_to_orderer.assert_not_called()
 
+    assert db_order_afterwards.payment_state_updated_at is not None
     event = ShopOrderCanceledEvent(
         occurred_at=db_order_afterwards.payment_state_updated_at,
-        initiator_id=shop_order_admin.id,
-        initiator_screen_name=shop_order_admin.screen_name,
+        initiator=shop_order_admin,
         order_id=placed_order.id,
         order_number=placed_order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
     )
     order_canceled_signal_send_mock.assert_called_once_with(None, event=event)
 
 
-@patch('byceps.signals.shop.order_paid.send')
-@patch('byceps.blueprints.admin.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_paid.send')
+@patch('byceps.services.shop.order.blueprints.admin.views.order_email_service')
 def test_mark_order_as_paid(
     order_email_service_mock,
     order_paid_signal_send_mock,
+    shop: Shop,
     storefront: Storefront,
+    product3: Product,
     shop_order_admin: User,
     orderer_user: User,
     orderer: Orderer,
     shop_order_admin_client,
 ):
-    placed_order = place_order(storefront, orderer, [])
+    product = product3
+
+    products_with_quantity = [(product, 1)]
+    placed_order = place_order(
+        shop, storefront, orderer, products_with_quantity
+    )
     db_order_before = get_db_order(placed_order.id)
 
     assert_payment_is_open(db_order_before)
 
-    url = f'/shop/orders/{db_order_before.id}/mark_as_paid'
+    url = f'{BASE_URL}/shop/orders/{db_order_before.id}/mark_as_paid'
     form_data = {'payment_method': 'direct_debit'}
     response = shop_order_admin_client.post(url, data=form_data)
 
@@ -228,56 +246,55 @@ def test_mark_order_as_paid(
         shop_order_admin.id,
     )
 
-    order_afterwards = order_service.get_order(placed_order.id)
+    order_afterwards = order_service.get_paid_order(placed_order.id)
 
     order_email_service_mock.send_email_for_paid_order_to_orderer.assert_called_once_with(
         order_afterwards
     )
 
     event = ShopOrderPaidEvent(
-        occurred_at=db_order_afterwards.payment_state_updated_at,
-        initiator_id=shop_order_admin.id,
-        initiator_screen_name=shop_order_admin.screen_name,
+        occurred_at=order_afterwards.paid_at,
+        initiator=shop_order_admin,
         order_id=placed_order.id,
         order_number=placed_order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
         payment_method='direct_debit',
     )
     order_paid_signal_send_mock.assert_called_once_with(None, event=event)
 
 
-@patch('byceps.signals.shop.order_canceled.send')
-@patch('byceps.signals.shop.order_paid.send')
-@patch('byceps.blueprints.admin.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_canceled.send')
+@patch('byceps.services.shop.order.signals.order_paid.send')
+@patch('byceps.services.shop.order.blueprints.admin.views.order_email_service')
 def test_cancel_after_paid(
     order_email_service_mock,
     order_paid_signal_send_mock,
     order_canceled_signal_send_mock,
+    shop: Shop,
     storefront: Storefront,
-    article3: Article,
+    product4: Product,
     shop_order_admin: User,
     orderer_user: User,
     orderer: Orderer,
     shop_order_admin_client,
 ):
-    article = article3
+    product = product4
 
-    quantified_articles_to_order = [(article, 3)]
+    products_with_quantity = [(product, 3)]
     placed_order = place_order(
-        storefront, orderer, quantified_articles_to_order
+        shop, storefront, orderer, products_with_quantity
     )
     db_order_before = get_db_order(placed_order.id)
 
-    assert get_article_quantity(article.id) == 5
+    assert get_product_quantity(product.id) == 5
 
     assert_payment_is_open(db_order_before)
 
-    url = f'/shop/orders/{db_order_before.id}/mark_as_paid'
+    url = f'{BASE_URL}/shop/orders/{db_order_before.id}/mark_as_paid'
     form_data = {'payment_method': 'bank_transfer'}
     response = shop_order_admin_client.post(url, data=form_data)
 
-    url = f'/shop/orders/{db_order_before.id}/cancel'
+    url = f'{BASE_URL}/shop/orders/{db_order_before.id}/cancel'
     form_data = {
         'reason': 'Dein Vorname ist albern!',
         'send_email': 'n',
@@ -293,7 +310,7 @@ def test_cancel_after_paid(
         shop_order_admin.id,
     )
 
-    assert get_article_quantity(article.id) == 8
+    assert get_product_quantity(product.id) == 8
 
     order_afterwards = order_service.get_order(placed_order.id)
 
@@ -301,14 +318,13 @@ def test_cancel_after_paid(
         order_afterwards
     )
 
+    assert db_order_afterwards.payment_state_updated_at is not None
     event = ShopOrderCanceledEvent(
         occurred_at=db_order_afterwards.payment_state_updated_at,
-        initiator_id=shop_order_admin.id,
-        initiator_screen_name=shop_order_admin.screen_name,
+        initiator=shop_order_admin,
         order_id=placed_order.id,
         order_number=placed_order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
     )
     order_canceled_signal_send_mock.assert_called_once_with(None, event=event)
 
@@ -316,26 +332,9 @@ def test_cancel_after_paid(
 # helpers
 
 
-def get_article_quantity(article_id: ArticleID) -> int:
-    article = article_service.get_article(article_id)
-    return article.quantity
-
-
-def place_order(
-    storefront: Storefront,
-    orderer: Orderer,
-    quantified_articles: Iterable[tuple[Article, int]],
-) -> Order:
-    cart = Cart(EUR)
-
-    for article, quantity_to_order in quantified_articles:
-        cart.add_item(article, quantity_to_order)
-
-    order, _ = order_checkout_service.place_order(
-        storefront, orderer, cart
-    ).unwrap()
-
-    return order
+def get_product_quantity(product_id: ProductID) -> int:
+    product = product_service.get_product(product_id)
+    return product.quantity
 
 
 def assert_payment_is_open(db_order: DbOrder) -> None:
@@ -358,4 +357,6 @@ def assert_payment(
 
 
 def get_db_order(order_id: OrderID) -> DbOrder:
-    return db.session.get(DbOrder, order_id)
+    order = db.session.get(DbOrder, order_id)
+    assert order is not None
+    return order

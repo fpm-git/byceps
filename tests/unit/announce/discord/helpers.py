@@ -1,23 +1,16 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
-
-from datetime import datetime
 
 from byceps.services.webhooks.models import (
     AnnouncementRequest,
     OutgoingWebhook,
+    OutgoingWebhookFormat,
     WebhookID,
 )
 
 from tests.helpers import generate_uuid
-
-
-def now() -> datetime:
-    return datetime.utcnow()
 
 
 def build_webhook(
@@ -27,11 +20,11 @@ def build_webhook(
         id=WebhookID(generate_uuid()),
         event_types=event_types,
         event_filters=event_filters,
-        format='discord',
+        format=OutgoingWebhookFormat.discord,
         text_prefix=text_prefix,
         extra_fields={},
         url=url,
-        description='',
+        description=None,
         enabled=True,
     )
 

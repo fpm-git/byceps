@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -17,7 +17,7 @@ def test_hide_comment(api_client, api_client_authz_header, admin_user, comment):
     assert comment_before.hidden_at is None
     assert comment_before.hidden_by is None
 
-    url = f'/v1/tourney/match_comments/{comment.id}/flags/hidden'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment.id}/flags/hidden'
     headers = [api_client_authz_header]
     json_data = {'initiator_id': str(admin_user.id)}
 
@@ -41,7 +41,7 @@ def test_unhide_comment(
     assert comment_before.hidden_at is not None
     assert comment_before.hidden_by is not None
 
-    url = f'/v1/tourney/match_comments/{comment.id}/flags/hidden'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment.id}/flags/hidden'
     headers = [api_client_authz_header]
     json_data = {'initiator_id': str(admin_user.id)}
 
@@ -58,12 +58,12 @@ def test_unhide_comment(
 
 
 @pytest.fixture()
-def match(api_app, scope='module'):
+def match(database, scope='module'):
     return tourney_match_service.create_match()
 
 
 @pytest.fixture()
-def comment(api_app, match, user):
+def comment(database, match, user):
     return tourney_match_comment_service.create_comment(
         match.id, user, '¡Vámonos!'
     )

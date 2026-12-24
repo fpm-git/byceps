@@ -2,17 +2,15 @@
 byceps.services.shop.shop.shop_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from moneyed import Currency
 from sqlalchemy import delete, select
 
 from byceps.database import db
-from byceps.services.brand.models import BrandID
+from byceps.services.brand.models import Brand, BrandID
 
 from .dbmodels import DbShop
 from .models import Shop, ShopID
@@ -22,11 +20,11 @@ class UnknownShopIdError(ValueError):
     pass
 
 
-def create_shop(
-    shop_id: ShopID, brand_id: BrandID, title: str, currency: Currency
-) -> Shop:
+def create_shop(brand: Brand, currency: Currency) -> Shop:
     """Create a shop."""
-    db_shop = DbShop(shop_id, brand_id, title, currency)
+    shop_id = ShopID(brand.id)
+
+    db_shop = DbShop(shop_id, brand.id, brand.title, currency)
 
     db.session.add(db_shop)
     db.session.commit()
@@ -53,7 +51,7 @@ def find_shop_for_brand(brand_id: BrandID) -> Shop | None:
 
 
 def find_shop(shop_id: ShopID) -> Shop | None:
-    """Return the shop with that id, or `None` if not found."""
+    """Return the shop with that ID, or `None` if not found."""
     db_shop = _find_db_shop(shop_id)
 
     if db_shop is None:
@@ -63,14 +61,14 @@ def find_shop(shop_id: ShopID) -> Shop | None:
 
 
 def _find_db_shop(shop_id: ShopID) -> DbShop | None:
-    """Return the database entity for the shop with that id, or `None`
+    """Return the database entity for the shop with that ID, or `None`
     if not found.
     """
     return db.session.get(DbShop, shop_id)
 
 
 def get_shop(shop_id: ShopID) -> Shop:
-    """Return the shop with that id, or raise an exception."""
+    """Return the shop with that ID, or raise an exception."""
     shop = find_shop(shop_id)
 
     if shop is None:
@@ -80,7 +78,7 @@ def get_shop(shop_id: ShopID) -> Shop:
 
 
 def _get_db_shop(shop_id: ShopID) -> DbShop:
-    """Return the database entity for the shop with that id.
+    """Return the database entity for the shop with that ID.
 
     Raise an exception if not found.
     """

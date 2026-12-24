@@ -2,7 +2,7 @@
 byceps.metrics.metrics_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -18,12 +18,12 @@ from byceps.services.brand.models import BrandID
 from byceps.services.consent import consent_service
 from byceps.services.metrics.models import Label, Metric
 from byceps.services.party import party_service
-from byceps.services.party.models import Party, PartyID
+from byceps.services.party.models import Party
 from byceps.services.seating import seat_service
-from byceps.services.shop.article import article_service as shop_article_service
 from byceps.services.shop.order import order_service
+from byceps.services.shop.product import product_service as shop_product_service
 from byceps.services.shop.shop import shop_service
-from byceps.services.shop.shop.models import Shop, ShopID
+from byceps.services.shop.shop.models import Shop
 from byceps.services.ticketing import ticket_service
 from byceps.services.user import user_stats_service
 
@@ -35,19 +35,18 @@ def serialize(metrics: Iterator[Metric]) -> Iterator[str]:
 
 
 def collect_metrics() -> Iterator[Metric]:
-    brand_ids = [brand.id for brand in brand_service.get_all_brands()]
-
+    brand_ids = [brand.id for brand in brand_service.get_active_brands()]
     active_parties = party_service.get_active_parties()
-    active_party_ids = [p.id for p in active_parties]
-
     active_shops = shop_service.get_active_shops()
-    active_shop_ids = {shop.id for shop in active_shops}
 
     yield from _collect_board_metrics(brand_ids)
     yield from _collect_consent_metrics()
-    yield from _collect_shop_ordered_article_metrics(active_shop_ids)
+    yield from _collect_shop_ordered_product_metrics(active_shops)
     yield from _collect_shop_order_metrics(active_shops)
-    yield from _collect_seating_metrics(active_party_ids)
+    # Copy and uncomment the following line to add all orders with the
+    # given order number prefix (usually one per party) to the metrics.
+    # yield from _collect_shop_order_metrics_for_order_number_prefix('LAN23-B')
+    yield from _collect_seating_metrics(active_parties)
     yield from _collect_ticket_metrics(active_parties)
     yield from _collect_user_metrics()
 
@@ -81,20 +80,21 @@ def _collect_consent_metrics() -> Iterator[Metric]:
         )
 
 
-def _collect_shop_ordered_article_metrics(
-    shop_ids: set[ShopID],
+def _collect_shop_ordered_product_metrics(
+    shops: list[Shop],
 ) -> Iterator[Metric]:
-    """Provide ordered article quantities for shops."""
-    stats = shop_article_service.sum_ordered_articles_by_payment_state(shop_ids)
+    """Provide ordered product quantities for shops."""
+    shop_ids = {shop.id for shop in shops}
+    stats = shop_product_service.sum_ordered_products_by_payment_state(shop_ids)
 
-    for shop_id, article_number, description, payment_state, quantity in stats:
+    for shop_id, product_number, name, payment_state, quantity in stats:
         yield Metric(
-            'shop_ordered_article_quantity',
+            'shop_ordered_product_quantity',
             quantity,
             labels=[
                 Label('shop', shop_id),
-                Label('article_number', article_number),
-                Label('description', description),
+                Label('product_number', product_number),
+                Label('name', name),
                 Label('payment_state', payment_state.name),
             ],
         )
@@ -118,13 +118,34 @@ def _collect_shop_order_metrics(shops: list[Shop]) -> Iterator[Metric]:
             )
 
 
-def _collect_seating_metrics(
-    active_party_ids: list[PartyID],
+def _collect_shop_order_metrics_for_order_number_prefix(
+    order_number_prefix: str,
 ) -> Iterator[Metric]:
+    """Provide order counts grouped by payment state for orders with the
+    order number prefix.
+    """
+    order_counts_per_payment_state = (
+        order_service.count_orders_per_payment_state_via_order_prefix(
+            order_number_prefix
+        )
+    )
+
+    for payment_state, quantity in order_counts_per_payment_state.items():
+        yield Metric(
+            'shop_order_quantity_by_order_number_prefix',
+            quantity,
+            labels=[
+                Label('order_number_prefix', order_number_prefix),
+                Label('payment_state', payment_state.name),
+            ],
+        )
+
+
+def _collect_seating_metrics(active_parties: list[Party]) -> Iterator[Metric]:
     """Provide seat occupation counts per party and category."""
-    for party_id in active_party_ids:
+    for party in active_parties:
         occupied_seat_counts_by_category = (
-            seat_service.count_occupied_seats_by_category(party_id)
+            seat_service.count_occupied_seats_by_category(party.id)
         )
 
         for category, count in occupied_seat_counts_by_category:
@@ -132,7 +153,7 @@ def _collect_seating_metrics(
                 'occupied_seat_count',
                 count,
                 labels=[
-                    Label('party', party_id),
+                    Label('party', party.id),
                     Label('category_title', category.title),
                 ],
             )

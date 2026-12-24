@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -12,7 +12,7 @@ from byceps.services.tourney import (
 
 
 def test_get_comment(api_client, api_client_authz_header, comment):
-    url = f'/v1/tourney/match_comments/{comment.id}'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment.id}'
     headers = [api_client_authz_header]
 
     response = api_client.get(url, headers=headers)
@@ -27,7 +27,7 @@ def test_get_comment(api_client, api_client_authz_header, comment):
             'screen_name': comment.created_by.screen_name,
             'suspended': False,
             'deleted': False,
-            'avatar_url': None,
+            'avatar_url': '/static/user_avatar_fallback.svg',
             'is_orga': False,
         },
         'body_text': 'Denn man tau.',
@@ -43,7 +43,7 @@ def test_get_comment(api_client, api_client_authz_header, comment):
 def test_get_comment_with_party_id(
     api_client, api_client_authz_header, comment, party
 ):
-    url = f'/v1/tourney/match_comments/{comment.id}?party_id={party.id}'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment.id}?party_id={party.id}'
     headers = [api_client_authz_header]
 
     response = api_client.get(url, headers=headers)
@@ -58,7 +58,7 @@ def test_get_comment_with_party_id(
             'screen_name': comment.created_by.screen_name,
             'suspended': False,
             'deleted': False,
-            'avatar_url': None,
+            'avatar_url': '/static/user_avatar_fallback.svg',
             'is_orga': False,
         },
         'body_text': 'Denn man tau.',
@@ -76,7 +76,7 @@ def test_get_comment_with_edited_comment(
 ):
     comment = edited_comment
 
-    url = f'/v1/tourney/match_comments/{comment.id}'
+    url = f'http://api.acmecon.test/v1/tourney/match_comments/{comment.id}'
     headers = [api_client_authz_header]
 
     response = api_client.get(url, headers=headers)
@@ -91,7 +91,7 @@ def test_get_comment_with_edited_comment(
             'screen_name': comment.created_by.screen_name,
             'suspended': False,
             'deleted': False,
-            'avatar_url': None,
+            'avatar_url': '/static/user_avatar_fallback.svg',
             'is_orga': False,
         },
         'body_text': '[b]So nicht[/b], Freundchen!',
@@ -102,7 +102,7 @@ def test_get_comment_with_edited_comment(
             'screen_name': comment.last_edited_by.screen_name,
             'suspended': False,
             'deleted': False,
-            'avatar_url': None,
+            'avatar_url': '/static/user_avatar_fallback.svg',
             'is_orga': False,
         },
         'hidden': False,
@@ -115,19 +115,19 @@ def test_get_comment_with_edited_comment(
 
 
 @pytest.fixture()
-def match(api_app):
+def match(database):
     return tourney_match_service.create_match()
 
 
 @pytest.fixture()
-def comment(api_app, match, user):
+def comment(database, match, user):
     return tourney_match_comment_service.create_comment(
         match.id, user, 'Denn man tau.'
     )
 
 
 @pytest.fixture()
-def edited_comment(api_app, comment, admin_user):
+def edited_comment(database, comment, admin_user):
     tourney_match_comment_service.update_comment(
         comment.id, admin_user, '[b]So nicht[/b], Freundchen!'
     )

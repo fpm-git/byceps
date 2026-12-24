@@ -1,21 +1,21 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from datetime import datetime
 
-from flask import Flask
 from flask_babel import force_locale
 from moneyed import EUR, Money
 
-from byceps.services.shop.article.models import ArticleNumber
+from byceps.byceps_app import BycepsApp
 from byceps.services.shop.order.email import order_email_service
 from byceps.services.shop.order.models.number import OrderNumber
+from byceps.services.shop.product.models import ProductNumber
 
 
 def test_assemble_text_for_incoming_order_to_orderer(
-    app: Flask, build_line_item, build_open_order
+    app: BycepsApp, build_line_item, build_open_order
 ):
     language_code = 'de'
 
@@ -24,16 +24,16 @@ def test_assemble_text_for_incoming_order_to_orderer(
     line_items = [
         build_line_item(
             order_number=order_number,
-            article_number=ArticleNumber('AB-11-A00003'),
-            description='Einzelticket, Kategorie Loge',
+            product_number=ProductNumber('AB-11-A00003'),
+            name='Einzelticket, Kategorie Loge',
             unit_price=Money('99.00', EUR),
             quantity=5,
             line_amount=Money('495.00', EUR),
         ),
         build_line_item(
             order_number=order_number,
-            article_number=ArticleNumber('AB-11-A00007'),
-            description='T-Shirt, Größe L',
+            product_number=ProductNumber('AB-11-A00007'),
+            name='T-Shirt, Größe L',
             unit_price=Money('14.95', EUR),
             quantity=2,
             line_amount=Money('29.90', EUR),
@@ -76,12 +76,12 @@ vielen Dank für deine Bestellung mit der Nummer AB-11-B00253 am 15.08.2014 übe
 
 Folgende Artikel hast du bestellt:
 
-  Beschreibung: Einzelticket, Kategorie Loge
+  Bezeichnung: Einzelticket, Kategorie Loge
   Anzahl: 5
   Stückpreis: 99,00\xa0€
   Zeilenpreis: 495,00\xa0€
 
-  Beschreibung: T-Shirt, Größe L
+  Bezeichnung: T-Shirt, Größe L
   Anzahl: 2
   Stückpreis: 14,95\xa0€
   Zeilenpreis: 29,90\xa0€

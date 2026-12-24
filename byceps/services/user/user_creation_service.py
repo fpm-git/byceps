@@ -2,47 +2,48 @@
 byceps.services.user.user_creation_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import date
 from typing import Any
 
-from flask import current_app
+from babel import Locale
+import structlog
 
 from byceps.database import db
-from byceps.events.user import UserAccountCreatedEvent
 from byceps.services.authn.password import authn_password_service
-from byceps.services.site.models import SiteID
+from byceps.services.site.models import Site, SiteID
+from byceps.services.user.log import user_log_service
 from byceps.util.result import Err, Ok, Result
 
 from . import (
-    user_domain_service,
+    user_creation_domain_service,
     user_email_address_service,
-    user_log_service,
     user_service,
 )
-from .dbmodels.detail import DbUserDetail
-from .dbmodels.user import DbUser
+from .dbmodels import DbUser, DbUserDetail
 from .errors import InvalidEmailAddressError, InvalidScreenNameError
-from .models.user import User
+from .events import UserAccountCreatedEvent
+from .models import Password, User
+
+
+log = structlog.get_logger()
 
 
 def create_user(
     screen_name: str | None,
     email_address: str | None,
-    password: str,
+    password: Password,
     *,
-    locale: str | None = None,
+    locale: Locale | None = None,
     legacy_id: str | None = None,
     first_name: str | None = None,
     last_name: str | None = None,
     date_of_birth: date | None = None,
     country: str | None = None,
-    zip_code: str | None = None,
+    postal_code: str | None = None,
     city: str | None = None,
     street: str | None = None,
     phone_number: str | None = None,
@@ -50,22 +51,29 @@ def create_user(
     extras: dict[str, Any] | None = None,
     creation_method: str | None = None,
     creator: User | None = None,
-    site_id: SiteID | None = None,
-    site_title: str | None = None,
+    site: Site | None = None,
     ip_address: str | None = None,
 ) -> Result[
     tuple[User, UserAccountCreatedEvent],
     InvalidScreenNameError | InvalidEmailAddressError | None,
 ]:
     """Create a user account and related records."""
-    result = user_domain_service.create_account(
+    if email_address is not None:
+        existing_user_by_email_address = (
+            user_service.find_user_by_email_address(email_address)
+        )
+        if existing_user_by_email_address:
+            log.info(
+                'User creation failed',
+                reason='email address already in database',
+            )
+            return Err(InvalidEmailAddressError(value=email_address))
+
+    result = user_creation_domain_service.create_account(
         screen_name,
         email_address,
-        password,
-        locale=locale,
         creation_method=creation_method,
-        site_id=site_id,
-        site_title=site_title,
+        site=site,
         ip_address=ip_address,
         initiator=creator,
     )
@@ -80,7 +88,7 @@ def create_user(
         event.occurred_at,
         user.screen_name,
         normalized_email_address,
-        locale=user.locale,
+        locale=locale.language if locale else None,
         legacy_id=legacy_id,
     )
     db.session.add(db_user)
@@ -91,7 +99,7 @@ def create_user(
         last_name=last_name,
         date_of_birth=date_of_birth,
         country=country,
-        zip_code=zip_code,
+        postal_code=postal_code,
         city=city,
         street=street,
         phone_number=phone_number,
@@ -102,8 +110,8 @@ def create_user(
 
     try:
         db.session.commit()
-    except Exception as e:
-        current_app.logger.error('User creation failed: %s', e)
+    except Exception as exc:
+        log.error('User creation failed', exc_info=exc)
         db.session.rollback()
         return Err(None)
 
@@ -125,7 +133,7 @@ def request_email_address_confirmation(
     """Send an e-mail to the user to request confirmation of the e-mail
     address.
     """
-    normalization_result = user_domain_service.normalize_email_address(
+    normalization_result = user_creation_domain_service.normalize_email_address(
         email_address
     )
 

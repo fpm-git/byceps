@@ -21,6 +21,7 @@ assigned_permissions = [
     'board_category.create',
     'board_category.update',
     'board_category.view',
+    'board_topic.mute',
 ]
 
 [[roles]]
@@ -71,6 +72,30 @@ assigned_permissions = [
 id = 'consent_admin'
 title = 'Zustimmungen verwalten'
 assigned_permissions = ['consent.administrate']
+
+[[roles]]
+id = 'content_admin'
+title = 'Inhalte verwalten'
+assigned_permissions = [
+    'page.delete',
+    'snippet.delete',
+    'timetable.administrate',
+]
+
+[[roles]]
+id = 'content_editor'
+title = 'Inhalte bearbeiten'
+assigned_permissions = [
+    'page.create',
+    'page.update',
+    'page.view',
+    'page.view_history',
+    'snippet.create',
+    'snippet.update',
+    'snippet.view',
+    'snippet.view_history',
+    'timetable.update',
+]
 
 [[roles]]
 id = 'gallery_admin'
@@ -204,12 +229,11 @@ assigned_permissions = [
 ]
 
 [[roles]]
-id = 'shop_article_admin'
-title = 'Shop-Artikel verwalten'
+id = 'shop_product_admin'
+title = 'Shop-Produkte verwalten'
 assigned_permissions = [
-    'shop_article.create',
-    'shop_article.update',
-    'shop_article.view',
+    'shop_product.administrate',
+    'shop_product.view',
 ]
 
 [[roles]]

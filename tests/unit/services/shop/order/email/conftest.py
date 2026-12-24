@@ -1,9 +1,7 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
@@ -12,11 +10,7 @@ from moneyed import Money
 import pytest
 
 
-from byceps.services.shop.article.models import (
-    ArticleID,
-    ArticleNumber,
-    ArticleType,
-)
+from byceps.config.models import AppMode
 from byceps.services.shop.order.models.order import (
     Address,
     LineItem,
@@ -29,6 +23,11 @@ from byceps.services.shop.order.models.order import (
     OrderState,
     PaymentState,
 )
+from byceps.services.shop.product.models import (
+    ProductID,
+    ProductNumber,
+    ProductType,
+)
 from byceps.services.shop.shop.models import ShopID
 from byceps.services.shop.storefront.models import StorefrontID
 
@@ -40,11 +39,12 @@ def app(make_app):
     tz = 'Europe/Berlin'
 
     app = make_app(
+        AppMode.site,
         additional_config={
             'LOCALE': 'de',
             'TIMEZONE': tz,
             'BABEL_DEFAULT_TIMEZONE': tz,
-        }
+        },
     )
 
     with app.app_context():
@@ -55,8 +55,8 @@ def app(make_app):
 def build_line_item():
     def _wrapper(
         order_number: OrderNumber,
-        article_number: ArticleNumber,
-        description: str,
+        product_number: ProductNumber,
+        name: str,
         unit_price: Money,
         quantity: int,
         line_amount: Money,
@@ -64,10 +64,10 @@ def build_line_item():
         return LineItem(
             id=LineItemID(generate_uuid()),
             order_number=order_number,
-            article_id=ArticleID(generate_uuid()),
-            article_number=article_number,
-            article_type=ArticleType.other,
-            description=description,
+            product_id=ProductID(generate_uuid()),
+            product_number=product_number,
+            product_type=ProductType.other,
+            name=name,
             unit_price=unit_price,
             tax_rate=Decimal('0.19'),
             quantity=quantity,
@@ -89,7 +89,7 @@ def build_order(orderer: Orderer):
         line_items: list[LineItem],
         total_amount: Money,
         payment_state: PaymentState,
-        cancelation_reason: str | None,
+        cancellation_reason: str | None,
         is_open: bool,
         is_canceled: bool,
         is_paid: bool,
@@ -107,7 +107,7 @@ def build_order(orderer: Orderer):
             last_name=orderer.last_name,
             address=Address(
                 country=orderer.country,
-                zip_code=orderer.zip_code,
+                postal_code=orderer.postal_code,
                 city=orderer.city,
                 street=orderer.street,
             ),
@@ -116,7 +116,7 @@ def build_order(orderer: Orderer):
             is_invoiced=False,
             payment_method=None,
             payment_state=payment_state,
-            cancelation_reason=cancelation_reason,
+            cancellation_reason=cancellation_reason,
             is_processing_required=False,
             is_processed=False,
             is_open=is_open,
@@ -143,7 +143,7 @@ def build_open_order(build_order):
             line_items=line_items,
             total_amount=total_amount,
             payment_state=PaymentState.open,
-            cancelation_reason=None,
+            cancellation_reason=None,
             is_open=True,
             is_canceled=False,
             is_paid=False,
@@ -160,7 +160,7 @@ def build_canceled_order(build_order):
         order_number: OrderNumber,
         line_items: list[LineItem],
         total_amount: Money,
-        cancelation_reason: str,
+        cancellation_reason: str,
     ) -> Order:
         return build_order(
             created_at=created_at,
@@ -168,7 +168,7 @@ def build_canceled_order(build_order):
             line_items=line_items,
             total_amount=total_amount,
             payment_state=PaymentState.canceled_before_paid,
-            cancelation_reason=cancelation_reason,
+            cancellation_reason=cancellation_reason,
             is_open=False,
             is_canceled=True,
             is_paid=False,
@@ -192,7 +192,7 @@ def build_paid_order(build_order):
             line_items=line_items,
             total_amount=total_amount,
             payment_state=PaymentState.paid,
-            cancelation_reason=None,
+            cancellation_reason=None,
             is_open=False,
             is_canceled=False,
             is_paid=True,

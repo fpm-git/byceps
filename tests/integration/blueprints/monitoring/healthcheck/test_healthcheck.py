@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -12,10 +12,13 @@ import pytest
 # party. After all, both admin and party apps should react the same.
 
 
+URL = 'http://admin.acmecon.test/health'
+
+
 def test_healthcheck_ok(client):
     expected_media_type = 'application/health+json'
 
-    response = client.get('/health')
+    response = client.get(URL)
 
     assert response.status_code == 200
     assert response.content_type == expected_media_type
@@ -28,13 +31,13 @@ def test_healthcheck_ok(client):
     }
 
 
-@patch('byceps.blueprints.monitoring.healthcheck.views._is_rdbms_ok')
+@patch('byceps.services.healthcheck.blueprints.common.views._is_rdbms_ok')
 def test_healthcheck_fail(is_rdbms_ok_mock, client):
     expected_media_type = 'application/health+json'
 
     is_rdbms_ok_mock.return_value = False
 
-    response = client.get('/health')
+    response = client.get(URL)
 
     assert response.status_code == 503
     assert response.content_type == expected_media_type

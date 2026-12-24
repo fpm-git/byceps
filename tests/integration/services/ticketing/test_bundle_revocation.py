@@ -1,15 +1,13 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
-from byceps.services.ticketing import (
-    ticket_bundle_service as bundle_service,
-    ticket_log_service,
-    ticket_service,
-)
+from byceps.services.ticketing import ticket_bundle_service as bundle_service
+from byceps.services.ticketing.log import ticket_log_service
+from byceps.util.result import Ok
 
 
 def test_revoke_bundle(admin_app, bundle, ticketing_admin):
@@ -31,7 +29,7 @@ def test_revoke_bundle(admin_app, bundle, ticketing_admin):
 
     # -------------------------------- #
 
-    bundle_service.revoke_bundle(bundle.id, ticketing_admin)
+    assert bundle_service.revoke_bundle(bundle.id, ticketing_admin) == Ok(None)
 
     # -------------------------------- #
 
@@ -60,14 +58,5 @@ def test_revoke_bundle(admin_app, bundle, ticketing_admin):
 
 
 @pytest.fixture()
-def bundle(category, ticket_owner):
-    quantity = 4
-    bundle = bundle_service.create_bundle(
-        category.party_id, category.id, quantity, ticket_owner
-    )
-
-    yield bundle
-
-    for ticket in bundle.tickets:
-        ticket_service.delete_ticket(ticket.id)
-    bundle_service.delete_bundle(bundle.id)
+def bundle(category, ticket_owner, *, quantity=4):
+    return bundle_service.create_bundle(category, quantity, ticket_owner)

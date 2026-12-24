@@ -2,22 +2,20 @@
 byceps.services.shop.storefront.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText, Uuid
 
 from byceps.database import db
 
-# Make shop catalog tables available for database creation.
-from byceps.services.shop.catalog.dbmodels import DbCatalog  # noqa: F401
+from byceps.services.shop.catalog.dbmodels import DbCatalog
 from byceps.services.shop.catalog.models import CatalogID
 from byceps.services.shop.order.models.number import OrderNumberSequenceID
 from byceps.services.shop.shop.models import ShopID
-from byceps.util.instances import ReprBuilder
 
 from .models import StorefrontID
 
@@ -30,15 +28,16 @@ class DbStorefront(db.Model):
 
     __tablename__ = 'shop_storefronts'
 
-    id: Mapped[StorefrontID] = mapped_column(db.UnicodeText, primary_key=True)
+    id: Mapped[StorefrontID] = mapped_column(UnicodeText, primary_key=True)
     shop_id: Mapped[ShopID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('shops.id'), index=True
+        UnicodeText, ForeignKey('shops.id'), index=True
     )
     catalog_id: Mapped[CatalogID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('shop_catalogs.id')
+        Uuid, ForeignKey('shop_catalogs.id')
     )
+    catalog: Mapped[DbCatalog | None] = relationship()
     order_number_sequence_id: Mapped[OrderNumberSequenceID] = mapped_column(
-        db.Uuid, db.ForeignKey('shop_order_number_sequences.id')
+        Uuid, ForeignKey('shop_order_number_sequences.id')
     )
     closed: Mapped[bool]
 
@@ -56,11 +55,3 @@ class DbStorefront(db.Model):
         self.catalog_id = catalog_id
         self.order_number_sequence_id = order_number_sequence_id
         self.closed = closed
-
-    def __repr__(self) -> str:
-        return (
-            ReprBuilder(self)
-            .add_with_lookup('id')
-            .add_with_lookup('shop_id')
-            .build()
-        )

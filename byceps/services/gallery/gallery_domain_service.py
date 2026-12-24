@@ -2,12 +2,11 @@
 byceps.services.gallery.gallery_domain_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
+import dataclasses
 from datetime import datetime
 
 from byceps.services.brand.models import BrandID
@@ -40,6 +39,13 @@ def create_gallery(
         position=0,
         hidden=hidden,
     )
+
+
+def update_gallery(
+    gallery: Gallery, slug: str, title: str, hidden: bool
+) -> Gallery:
+    """Update a gallery."""
+    return dataclasses.replace(gallery, slug=slug, title=title, hidden=hidden)
 
 
 def create_image(

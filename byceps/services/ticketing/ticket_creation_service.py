@@ -2,26 +2,26 @@
 byceps.services.ticketing.ticket_creation_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from collections.abc import Iterator
+from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt
 
 from byceps.database import db
-from byceps.services.party.models import PartyID
 from byceps.services.shop.order.models.number import OrderNumber
-from byceps.services.user.models.user import User
+from byceps.services.ticketing.models.ticket import TicketID
+from byceps.services.user.models import User
+from byceps.util.result import Err, Ok
+from byceps.util.uuid import generate_uuid7
 
 from . import ticket_code_service
 from .dbmodels.ticket import DbTicket
-from .dbmodels.ticket_bundle import DbTicketBundle
-from .models.ticket import TicketCategoryID
+from .models.ticket import TicketBundleID, TicketCategory
 
 
 class TicketCreationFailedError(Exception):
@@ -35,8 +35,7 @@ class TicketCreationFailedWithConflictError(TicketCreationFailedError):
 
 
 def create_ticket(
-    party_id: PartyID,
-    category_id: TicketCategoryID,
+    category: TicketCategory,
     owner: User,
     *,
     order_number: OrderNumber | None = None,
@@ -46,12 +45,7 @@ def create_ticket(
     quantity = 1
 
     db_tickets = create_tickets(
-        party_id,
-        category_id,
-        owner,
-        quantity,
-        order_number=order_number,
-        user=user,
+        category, owner, quantity, order_number=order_number, user=user
     )
 
     return db_tickets[0]
@@ -63,8 +57,7 @@ def create_ticket(
     stop=stop_after_attempt(5),
 )
 def create_tickets(
-    party_id: PartyID,
-    category_id: TicketCategoryID,
+    category: TicketCategory,
     owner: User,
     quantity: int,
     *,
@@ -74,12 +67,7 @@ def create_tickets(
     """Create a number of tickets of the same category for a single owner."""
     db_tickets = list(
         build_tickets(
-            party_id,
-            category_id,
-            owner,
-            quantity,
-            order_number=order_number,
-            user=user,
+            category, owner, quantity, order_number=order_number, user=user
         )
     )
 
@@ -95,32 +83,32 @@ def create_tickets(
 
 
 def build_tickets(
-    party_id: PartyID,
-    category_id: TicketCategoryID,
+    category: TicketCategory,
     owner: User,
     quantity: int,
     *,
-    bundle: DbTicketBundle | None = None,
+    bundle_id: TicketBundleID | None = None,
     order_number: OrderNumber | None = None,
     user: User | None = None,
 ) -> Iterator[DbTicket]:
     if quantity < 1:
         raise ValueError('Ticket quantity must be positive.')
 
-    generation_result = ticket_code_service.generate_ticket_codes(quantity)
+    match ticket_code_service.generate_ticket_codes(quantity):
+        case Ok(codes):
+            for code in codes:
+                ticket_id = TicketID(generate_uuid7())
+                created_at = datetime.utcnow()
 
-    if generation_result.is_err():
-        raise TicketCreationFailedError(generation_result.unwrap_err())
-
-    codes = generation_result.unwrap()
-
-    for code in codes:
-        yield DbTicket(
-            party_id,
-            code,
-            category_id,
-            owner.id,
-            bundle=bundle,
-            order_number=order_number,
-            used_by_id=user.id if user else None,
-        )
+                yield DbTicket(
+                    ticket_id,
+                    created_at,
+                    category,
+                    code,
+                    owner.id,
+                    bundle_id=bundle_id,
+                    order_number=order_number,
+                    used_by_id=user.id if user else None,
+                )
+        case Err(e):
+            raise TicketCreationFailedError(e)

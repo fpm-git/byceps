@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -21,7 +21,7 @@ def test_when_logged_in(site_app, site, user):
     response_data = response.json
     assert response_data['id'] == str(user.id)
     assert response_data['screen_name'] == user.screen_name
-    assert response_data['avatar_url'] is None
+    assert response_data['avatar_url'] == '/static/user_avatar_fallback.svg'
 
 
 def test_when_not_logged_in(site_app, site):
@@ -35,6 +35,6 @@ def test_when_not_logged_in(site_app, site):
 
 
 def send_request(app, user_id=None):
-    url = '/users/me.json'
+    url = 'http://www.acmecon.test/users/me.json'
     with http_client(app, user_id=user_id) as client:
         return client.get(url)

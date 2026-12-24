@@ -2,28 +2,20 @@
 byceps.services.guest_server.guest_server_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 
 from sqlalchemy import delete, select
 
 from byceps.database import db
-from byceps.events.guest_server import (
-    GuestServerApprovedEvent,
-    GuestServerCheckedInEvent,
-    GuestServerCheckedOutEvent,
-    GuestServerRegisteredEvent,
-)
 from byceps.services.orga_team import orga_team_service
 from byceps.services.party.models import Party, PartyID
 from byceps.services.ticketing import ticket_service
 from byceps.services.user import user_service
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.models import User, UserID
 from byceps.util.result import Err, Ok, Result
 
 from . import guest_server_domain_service
@@ -37,6 +29,12 @@ from .errors import (
     PartyIsOverError,
     QuantityLimitReachedError,
     UserUsesNoTicketError,
+)
+from .events import (
+    GuestServerApprovedEvent,
+    GuestServerCheckedInEvent,
+    GuestServerCheckedOutEvent,
+    GuestServerRegisteredEvent,
 )
 from .models import (
     Address,
@@ -175,7 +173,7 @@ def _persist_server_registration(server: Server) -> None:
         server.created_at,
         server.creator.id,
         server.owner.id,
-        server.description,
+        description=server.description,
         notes_owner=server.notes_owner,
         notes_admin=server.notes_admin,
     )
@@ -212,13 +210,11 @@ def approve_server(
     pending_server: Server, initiator: User
 ) -> Result[tuple[Server, GuestServerApprovedEvent], AlreadyApprovedError]:
     """Approve a guest server."""
-    result = guest_server_domain_service.approve_server(
-        pending_server, initiator
-    )
-    if result.is_err():
-        return result
-
-    approved_server, event = result.unwrap()
+    match guest_server_domain_service.approve_server(pending_server, initiator):
+        case Ok((approved_server, event)):
+            pass
+        case Err(e):
+            return Err(e)
 
     db_server = _get_db_server(approved_server.id)
     db_server.approved = True
@@ -234,13 +230,13 @@ def check_in_server(
     AlreadyCheckedInError | AlreadyCheckedOutError | NotApprovedError,
 ]:
     """Check in a guest server."""
-    result = guest_server_domain_service.check_in_server(
+    match guest_server_domain_service.check_in_server(
         approved_server, initiator
-    )
-    if result.is_err():
-        return result
-
-    checked_in_server, event = result.unwrap()
+    ):
+        case Ok((checked_in_server, event)):
+            pass
+        case Err(e):
+            return Err(e)
 
     db_server = _get_db_server(checked_in_server.id)
     db_server.checked_in_at = checked_in_server.checked_in_at
@@ -256,13 +252,13 @@ def check_out_server(
     AlreadyCheckedOutError | NotCheckedInError,
 ]:
     """Check out a guest server."""
-    result = guest_server_domain_service.check_out_server(
+    match guest_server_domain_service.check_out_server(
         checked_in_server, initiator
-    )
-    if result.is_err():
-        return result
-
-    checked_out_server, event = result.unwrap()
+    ):
+        case Ok((checked_out_server, event)):
+            pass
+        case Err(e):
+            return Err(e)
 
     db_server = _get_db_server(checked_out_server.id)
     db_server.checked_out_at = checked_out_server.checked_out_at
@@ -355,10 +351,13 @@ def count_servers_for_owner_and_party(
     owner_id: UserID, party_id: PartyID
 ) -> int:
     """Return the number of servers owned by the user for the party."""
-    return db.session.scalar(
-        select(db.func.count(DbGuestServer.id))
-        .filter_by(owner_id=owner_id)
-        .filter_by(party_id=party_id)
+    return (
+        db.session.scalar(
+            select(db.func.count(DbGuestServer.id))
+            .filter_by(owner_id=owner_id)
+            .filter_by(party_id=party_id)
+        )
+        or 0
     )
 
 
@@ -514,12 +513,15 @@ def _db_entity_to_address(db_address: DbGuestServerAddress) -> Address:
 
 def is_hostname_registered(party_id: PartyID, hostname: str) -> bool:
     """Check if the hostname is registered."""
-    return db.session.scalar(
-        select(
-            select(DbGuestServerAddress)
-            .join(DbGuestServer)
-            .filter(DbGuestServer.party_id == str(party_id))
-            .filter(DbGuestServerAddress.hostname == hostname.lower())
-            .exists()
+    return (
+        db.session.scalar(
+            select(
+                select(DbGuestServerAddress)
+                .join(DbGuestServer)
+                .filter(DbGuestServer.party_id == str(party_id))
+                .filter(DbGuestServerAddress.hostname == hostname.lower())
+                .exists()
+            )
         )
+        or False
     )

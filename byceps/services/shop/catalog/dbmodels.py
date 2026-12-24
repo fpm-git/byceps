@@ -2,111 +2,102 @@
 byceps.services.shop.catalog.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from sqlalchemy.ext.orderinglist import ordering_list
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import backref, Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey, UniqueConstraint
+from sqlalchemy.types import Integer, UnicodeText, Uuid
 
 from byceps.database import db
-from byceps.services.shop.article.models import ArticleID
+from byceps.services.shop.product.models import ProductID
 from byceps.services.shop.shop.models import ShopID
-from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid7
 
-from .models import CatalogArticleID, CatalogID, CollectionID
+from .models import CatalogProductID, CatalogID, CollectionID
 
 
 class DbCatalog(db.Model):
-    """A catalog to offer articles."""
+    """A catalog to offer products."""
 
     __tablename__ = 'shop_catalogs'
 
-    id: Mapped[CatalogID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[CatalogID] = mapped_column(Uuid, primary_key=True)
     shop_id: Mapped[ShopID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('shops.id'), index=True
+        UnicodeText, ForeignKey('shops.id'), index=True
     )
-    title: Mapped[str] = mapped_column(db.UnicodeText, unique=True)
+    title: Mapped[str] = mapped_column(UnicodeText, unique=True)
 
-    def __init__(self, shop_id: ShopID, title: str) -> None:
+    def __init__(
+        self, catalog_id: CatalogID, shop_id: ShopID, title: str
+    ) -> None:
+        self.id = catalog_id
         self.shop_id = shop_id
         self.title = title
 
-    def __repr__(self) -> str:
-        return ReprBuilder(self).add_with_lookup('id').build()
-
 
 class DbCollection(db.Model):
-    """A group of articles inside of catalog."""
+    """A group of products inside of catalog."""
 
     __tablename__ = 'shop_catalog_collections'
-    __table_args__ = (db.UniqueConstraint('catalog_id', 'title'),)
+    __table_args__ = (UniqueConstraint('catalog_id', 'title'),)
 
-    id: Mapped[CollectionID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[CollectionID] = mapped_column(Uuid, primary_key=True)
     catalog_id: Mapped[CatalogID] = mapped_column(
-        db.Uuid, db.ForeignKey('shop_catalogs.id'), index=True
+        Uuid, ForeignKey('shop_catalogs.id'), index=True
     )
-    title: Mapped[str] = mapped_column(db.UnicodeText)
-    position: Mapped[int] = mapped_column(db.Integer)
+    title: Mapped[str] = mapped_column(UnicodeText)
+    position: Mapped[int] = mapped_column(Integer)
 
     catalog: Mapped[DbCatalog] = relationship(
-        DbCatalog,
-        backref=db.backref(
+        backref=backref(
             'collections',
             order_by=position,
             collection_class=ordering_list('position', count_from=1),
         ),
     )
 
-    def __init__(self, catalog_id: CatalogID, title: str) -> None:
+    def __init__(
+        self, collection_id: CollectionID, catalog_id: CatalogID, title: str
+    ) -> None:
+        self.id = collection_id
         self.catalog_id = catalog_id
         self.title = title
 
-    def __repr__(self) -> str:
-        return (
-            ReprBuilder(self)
-            .add_with_lookup('catalog_id')
-            .add_with_lookup('title')
-            .build()
-        )
 
+class DbCatalogProduct(db.Model):
+    """The assignment of a product to a collection."""
 
-class DbCatalogArticle(db.Model):
-    """The assignment of an article to a collection."""
+    __tablename__ = 'shop_catalog_products'
+    __table_args__ = (UniqueConstraint('collection_id', 'product_id'),)
 
-    __tablename__ = 'shop_catalog_articles'
-    __table_args__ = (db.UniqueConstraint('collection_id', 'article_id'),)
-
-    id: Mapped[CatalogArticleID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[CatalogProductID] = mapped_column(Uuid, primary_key=True)
     collection_id: Mapped[CollectionID] = mapped_column(
-        db.Uuid,
-        db.ForeignKey('shop_catalog_collections.id'),
+        Uuid,
+        ForeignKey('shop_catalog_collections.id'),
         index=True,
         nullable=False,
     )
-    article_id: Mapped[ArticleID] = mapped_column(
-        db.Uuid, db.ForeignKey('shop_articles.id'), index=True
+    product_id: Mapped[ProductID] = mapped_column(
+        Uuid, ForeignKey('shop_products.id'), index=True
     )
-    position: Mapped[int] = mapped_column(db.Integer)
+    position: Mapped[int] = mapped_column(Integer)
 
     collection: Mapped[DbCollection] = relationship(
-        DbCollection,
-        backref=db.backref(
-            'catalog_articles',
+        backref=backref(
+            'catalog_products',
             order_by=position,
             collection_class=ordering_list('position', count_from=1),
         ),
     )
 
     def __init__(
-        self, collection_id: CollectionID, article_id: ArticleID
+        self,
+        assignment_id: CatalogProductID,
+        collection_id: CollectionID,
+        product_id: ProductID,
     ) -> None:
+        self.id = assignment_id
         self.collection_id = collection_id
-        self.article_id = article_id
+        self.product_id = product_id

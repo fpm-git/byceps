@@ -2,18 +2,17 @@
 byceps.services.shop.order.email.order_email_example_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
 
+from babel import Locale
 from flask_babel import gettext
 from moneyed import EUR, Money
 
-from byceps.config import ConfigurationError
+from byceps.config.errors import ConfigurationError
 from byceps.services.brand.models import Brand
 from byceps.services.email.models import Message, NameAndAddress
 from byceps.services.shop.order.models.number import OrderNumber
@@ -27,7 +26,12 @@ from byceps.services.shop.order.models.order import (
 )
 from byceps.services.shop.shop.models import Shop
 from byceps.services.shop.storefront.models import StorefrontID
-from byceps.services.user.models.user import User, UserID
+from byceps.services.snippet.errors import SnippetNotFoundError
+from byceps.services.user.models import (
+    User,
+    UserID,
+    USER_FALLBACK_AVATAR_URL_PATH,
+)
 from byceps.util.result import Err, Ok, Result
 from byceps.util.uuid import generate_uuid4
 
@@ -36,7 +40,7 @@ from .order_email_service import OrderEmailData
 
 
 def build_example_placed_order_message_text(
-    shop: Shop, sender: NameAndAddress, brand: Brand, locale: str
+    shop: Shop, sender: NameAndAddress, brand: Brand, locale: Locale
 ) -> Result[str, str]:
     """Assemble an exemplary e-mail for a placed order."""
     order = _build_order(
@@ -46,7 +50,7 @@ def build_example_placed_order_message_text(
     data = _build_email_data(sender, order, brand)
 
     try:
-        message = (
+        message_result = (
             order_email_service.assemble_email_for_incoming_order_to_orderer(
                 data, locale
             )
@@ -54,11 +58,14 @@ def build_example_placed_order_message_text(
     except Exception as e:
         return Err(str(e))
 
-    return Ok(_render_message(message))
+    if message_result.is_err():
+        return _snippet_not_found_error_to_text(message_result.unwrap_err())
+
+    return Ok(_render_message(message_result.unwrap()))
 
 
 def build_example_paid_order_message_text(
-    shop: Shop, sender: NameAndAddress, brand: Brand, locale: str
+    shop: Shop, sender: NameAndAddress, brand: Brand, locale: Locale
 ) -> Result[str, str]:
     """Assemble an exemplary e-mail for a paid order."""
     order = _build_order(
@@ -68,17 +75,22 @@ def build_example_paid_order_message_text(
     data = _build_email_data(sender, order, brand)
 
     try:
-        message = order_email_service.assemble_email_for_paid_order_to_orderer(
-            data, locale
+        message_result = (
+            order_email_service.assemble_email_for_paid_order_to_orderer(
+                data, locale
+            )
         )
     except Exception as e:
         return Err(str(e))
 
-    return Ok(_render_message(message))
+    if message_result.is_err():
+        return _snippet_not_found_error_to_text(message_result.unwrap_err())
+
+    return Ok(_render_message(message_result.unwrap()))
 
 
 def build_example_canceled_order_message_text(
-    shop: Shop, sender: NameAndAddress, brand: Brand, locale: str
+    shop: Shop, sender: NameAndAddress, brand: Brand, locale: Locale
 ) -> Result[str, str]:
     """Assemble an exemplary e-mail for a canceled order."""
     order = _build_order(
@@ -86,13 +98,13 @@ def build_example_canceled_order_message_text(
         PaymentState.canceled_before_paid,
         state=OrderState.canceled,
         is_canceled=True,
-        cancelation_reason=gettext('Not paid in time.'),
+        cancellation_reason=gettext('Not paid in time.'),
     )
 
     data = _build_email_data(sender, order, brand)
 
     try:
-        message = (
+        message_result = (
             order_email_service.assemble_email_for_canceled_order_to_orderer(
                 data, locale
             )
@@ -100,7 +112,10 @@ def build_example_canceled_order_message_text(
     except Exception as e:
         return Err(str(e))
 
-    return Ok(_render_message(message))
+    if message_result.is_err():
+        return _snippet_not_found_error_to_text(message_result.unwrap_err())
+
+    return Ok(_render_message(message_result.unwrap()))
 
 
 def _build_order(
@@ -111,7 +126,7 @@ def _build_order(
     is_open: bool = False,
     is_canceled: bool = False,
     is_paid: bool = False,
-    cancelation_reason: str | None = None,
+    cancellation_reason: str | None = None,
 ) -> Order:
     order_id = OrderID(generate_uuid4())
     storefront_id = StorefrontID('storefront-1')
@@ -125,13 +140,17 @@ def _build_order(
         initialized=True,
         suspended=False,
         deleted=False,
-        locale=None,
-        avatar_url=None,
+        avatar_url=USER_FALLBACK_AVATAR_URL_PATH,
     )
 
     first_name = 'Bella-Bernadine'
     last_name = 'Ballerwurm'
-    address = Address('Germany', '22999', 'Büttenwarder', 'Deichweg 23')
+    address = Address(
+        country='Germany',
+        postal_code='22999',
+        city='Büttenwarder',
+        street='Deichweg 23',
+    )
 
     total_amount = Money('42.95', EUR)
     line_items: list[LineItem] = []
@@ -160,7 +179,7 @@ def _build_order(
         is_overdue=False,
         is_processing_required=False,
         is_processed=False,
-        cancelation_reason=cancelation_reason,
+        cancellation_reason=cancellation_reason,
     )
 
 
@@ -187,4 +206,12 @@ def _render_message(message: Message) -> str:
         f'To: {message.recipients}\n'
         f'Subject: {message.subject}\n'
         f'\n\n{message.body}\n'
+    )
+
+
+def _snippet_not_found_error_to_text(error: SnippetNotFoundError) -> Err[str]:
+    return Err(
+        f'Snippet "{error.name}" not found '
+        f'for language code "{error.language_code}" '
+        f'in scope "{error.scope.type_}/{error.scope.name}"'
     )

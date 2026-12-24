@@ -4,28 +4,22 @@ byceps.database
 
 Database utilities.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable, Iterable
-from typing import Any, TypeVar
+from typing import Any
 
 from flask_sqlalchemy import SQLAlchemy
 from flask_sqlalchemy.pagination import Pagination
-from sqlalchemy.dialects.postgresql import insert, JSONB
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.sql import Select
-from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.schema import Table
 
 
-F = TypeVar('F')
-T = TypeVar('T')
-
-Mapper = Callable[[F], T]
+type Mapper[F, T] = Callable[[F], T]
 
 
 class Base(DeclarativeBase):
@@ -33,9 +27,6 @@ class Base(DeclarativeBase):
 
 
 db = SQLAlchemy(model_class=Base)
-
-
-db.JSONB = JSONB
 
 
 def paginate(
@@ -60,13 +51,13 @@ def insert_ignore_on_conflict(table: Table, values: dict[str, Any]) -> None:
     """Insert the record identified by the primary key (specified as
     part of the values), or do nothing on conflict.
     """
-    query = (
+    stmt = (
         insert(table)
         .values(**values)
         .on_conflict_do_nothing(constraint=table.primary_key)
     )
 
-    db.session.execute(query)
+    db.session.execute(stmt)
     db.session.commit()
 
 
@@ -98,18 +89,13 @@ def execute_upsert(
     table: Table, identifier: dict[str, Any], replacement: dict[str, Any]
 ) -> None:
     """Execute, but do not commit, an UPSERT."""
-    query = _build_upsert_query(table, identifier, replacement)
-    db.session.execute(query)
-
-
-def _build_upsert_query(
-    table: Table, identifier: dict[str, Any], replacement: dict[str, Any]
-) -> Insert:
     values = identifier.copy()
     values.update(replacement)
 
-    return (
+    stmt = (
         insert(table)
         .values(**values)
         .on_conflict_do_update(constraint=table.primary_key, set_=replacement)
     )
+
+    db.session.execute(stmt)

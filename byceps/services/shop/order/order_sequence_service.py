@@ -2,18 +2,17 @@
 byceps.services.shop.order.order_sequence_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 
 from byceps.database import db
 from byceps.services.shop.shop.models import ShopID
 from byceps.util.result import Err, Ok, Result
+from byceps.util.uuid import generate_uuid7
 
 from .dbmodels.number_sequence import DbOrderNumberSequence
 from .models.number import (
@@ -24,10 +23,12 @@ from .models.number import (
 
 
 def create_order_number_sequence(
-    shop_id: ShopID, prefix: str, *, value: int | None = None
+    shop_id: ShopID, prefix: str, *, value: int = 0
 ) -> Result[OrderNumberSequence, None]:
     """Create an order number sequence."""
-    db_sequence = DbOrderNumberSequence(shop_id, prefix, value=value)
+    sequence_id = OrderNumberSequenceID(generate_uuid7())
+
+    db_sequence = DbOrderNumberSequence(sequence_id, shop_id, prefix, value)
 
     db.session.add(db_sequence)
 
@@ -52,9 +53,7 @@ def get_order_number_sequence(
     sequence_id: OrderNumberSequenceID,
 ) -> OrderNumberSequence:
     """Return the order number sequence, or raise an exception."""
-    db_sequence = db.session.execute(
-        select(DbOrderNumberSequence).filter_by(id=sequence_id)
-    ).scalar_one_or_none()
+    db_sequence = db.session.get(DbOrderNumberSequence, sequence_id)
 
     if db_sequence is None:
         raise ValueError(f'Unknown order number sequence ID "{sequence_id}"')
@@ -82,19 +81,19 @@ def generate_order_number(
     """Generate and reserve an unused, unique order number from this
     sequence.
     """
-    db_sequence = db.session.execute(
-        select(DbOrderNumberSequence)
+    row = db.session.execute(
+        update(DbOrderNumberSequence)
         .filter_by(id=sequence_id)
-        .with_for_update()
-    ).scalar_one_or_none()
-
-    if db_sequence is None:
-        return Err(f'No order number sequence found for ID "{sequence_id}".')
-
-    db_sequence.value = DbOrderNumberSequence.value + 1
+        .values(value=DbOrderNumberSequence.value + 1)
+        .returning(DbOrderNumberSequence.prefix, DbOrderNumberSequence.value)
+    ).one_or_none()
     db.session.commit()
 
-    order_number = OrderNumber(f'{db_sequence.prefix}{db_sequence.value:05d}')
+    if row is None:
+        return Err(f'No order number sequence found for ID "{sequence_id}".')
+
+    prefix, value = row
+    order_number = OrderNumber(f'{prefix}{value:05d}')
 
     return Ok(order_number)
 
@@ -107,4 +106,5 @@ def _db_entity_to_order_number_sequence(
         shop_id=db_sequence.shop_id,
         prefix=db_sequence.prefix,
         value=db_sequence.value,
+        archived=db_sequence.archived,
     )

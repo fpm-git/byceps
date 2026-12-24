@@ -2,222 +2,259 @@
 byceps.services.seating.seat_group_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from collections.abc import Sequence
-
-from sqlalchemy import select
-
-from byceps.database import db
+from byceps.services.party import party_service
 from byceps.services.party.models import PartyID
-from byceps.services.ticketing.dbmodels.ticket import DbTicket
-from byceps.services.ticketing.dbmodels.ticket_bundle import DbTicketBundle
+from byceps.services.ticketing import ticket_bundle_service
 from byceps.services.ticketing.models.ticket import (
+    TicketBundle,
     TicketBundleID,
     TicketCategoryID,
 )
+from byceps.services.user.models import User
+from byceps.util.result import Err, Ok, Result
 
-from .dbmodels.seat import DbSeat
-from .dbmodels.seat_group import (
-    DbSeatGroup,
-    DbSeatGroupAssignment,
-    DbSeatGroupOccupancy,
-)
-from .models import Seat, SeatGroupID, SeatID
+from . import seat_group_domain_service, seat_group_repository, seat_service
+from .dbmodels.seat_group import DbSeatGroup, DbSeatGroupOccupancy
+from .errors import SeatingError
+from .events import SeatGroupOccupiedEvent, SeatGroupReleasedEvent
+from .models import Seat, SeatGroup, SeatGroupID, SeatGroupOccupancy, SeatID
 
 
-def create_seat_group(
+def create_group(
     party_id: PartyID,
     ticket_category_id: TicketCategoryID,
     title: str,
-    seats: Sequence[Seat],
-) -> DbSeatGroup:
+    seats: list[Seat],
+) -> Result[SeatGroup, SeatingError]:
     """Create a seat group and assign the given seats."""
-    seat_quantity = len(seats)
-    if seat_quantity == 0:
-        raise ValueError('No seats specified.')
-
-    ticket_category_ids = {seat.category_id for seat in seats}
-    if len(ticket_category_ids) != 1 or (
-        ticket_category_id not in ticket_category_ids
+    match seat_group_domain_service.create_group(
+        party_id, ticket_category_id, title, seats
     ):
-        raise ValueError("Seats' ticket category IDs do not match the group's.")
+        case Ok(group):
+            pass
+        case Err(e):
+            return Err(e)
 
-    db_group = DbSeatGroup(party_id, ticket_category_id, seat_quantity, title)
-    db.session.add(db_group)
+    seat_group_repository.create_group(group)
 
-    for seat in seats:
-        db_assignment = DbSeatGroupAssignment(db_group, seat.id)
-        db.session.add(db_assignment)
-
-    db.session.commit()
-
-    return db_group
+    return Ok(group)
 
 
-def occupy_seat_group(
-    db_seat_group: DbSeatGroup, db_ticket_bundle: DbTicketBundle
-) -> DbSeatGroupOccupancy:
+def occupy_group(
+    group: SeatGroup, ticket_bundle: TicketBundle, initiator: User
+) -> Result[tuple[SeatGroupOccupancy, SeatGroupOccupiedEvent], SeatingError]:
     """Occupy the seat group with that ticket bundle."""
-    db_seats = db_seat_group.seats
-    db_tickets = db_ticket_bundle.tickets
+    match _ensure_group_is_available(group):
+        case Err(e):
+            return Err(e)
 
-    _ensure_group_is_available(db_seat_group)
-    _ensure_categories_match(db_seat_group, db_ticket_bundle)
-    _ensure_quantities_match(db_seat_group, db_ticket_bundle)
-    _ensure_actual_quantities_match(db_seats, db_tickets)
+    party = party_service.get_party(group.party_id)
 
-    db_occupancy = DbSeatGroupOccupancy(db_seat_group.id, db_ticket_bundle.id)
-    db.session.add(db_occupancy)
+    match seat_group_domain_service.occupy_group(
+        party, group, ticket_bundle, initiator
+    ):
+        case Ok((occupancy, event)):
+            pass
+        case Err(e):
+            return Err(e)
 
-    _occupy_seats(db_seats, db_tickets)
+    db_tickets = ticket_bundle_service.get_tickets_for_bundle(ticket_bundle.id)
 
-    db.session.commit()
+    match seat_group_repository.occupy_group(group, occupancy, db_tickets):
+        case Err(e):
+            return Err(e)
 
-    return db_occupancy
+    return Ok((occupancy, event))
 
 
-def switch_seat_group(
-    db_occupancy: DbSeatGroupOccupancy, db_to_group: DbSeatGroup
-) -> None:
+def switch_group(
+    occupancy: SeatGroupOccupancy, new_group: SeatGroup, initiator: User
+) -> Result[
+    tuple[SeatGroupReleasedEvent, SeatGroupOccupiedEvent], SeatingError
+]:
     """Switch ticket bundle to another seat group."""
-    db_ticket_bundle = db_occupancy.ticket_bundle
-    db_tickets = db_ticket_bundle.tickets
-    db_seats = db_to_group.seats
-
-    _ensure_group_is_available(db_to_group)
-    _ensure_categories_match(db_to_group, db_ticket_bundle)
-    _ensure_quantities_match(db_to_group, db_ticket_bundle)
-    _ensure_actual_quantities_match(db_seats, db_tickets)
-
-    db_occupancy.seat_group_id = db_to_group.id
-
-    _occupy_seats(db_seats, db_tickets)
-
-    db.session.commit()
-
-
-def _ensure_group_is_available(db_seat_group: DbSeatGroup) -> None:
-    """Raise an error if the seat group is occupied."""
-    occupancy = find_occupancy_for_seat_group(db_seat_group.id)
-    if occupancy is not None:
-        raise ValueError('Seat group is already occupied.')
-
-
-def _ensure_categories_match(
-    db_seat_group: DbSeatGroup, db_ticket_bundle: DbTicketBundle
-) -> None:
-    """Raise an error if the seat group's and the ticket bundle's
-    categories don't match.
-    """
-    if db_seat_group.ticket_category_id != db_ticket_bundle.ticket_category_id:
-        raise ValueError('Seat and ticket categories do not match.')
-
-
-def _ensure_quantities_match(
-    db_seat_group: DbSeatGroup, db_ticket_bundle: DbTicketBundle
-) -> None:
-    """Raise an error if the seat group's and the ticket bundle's
-    quantities don't match.
-    """
-    if db_seat_group.seat_quantity != db_ticket_bundle.ticket_quantity:
-        raise ValueError('Seat and ticket quantities do not match.')
-
-
-def _ensure_actual_quantities_match(
-    db_seats: Sequence[DbSeat], db_tickets: Sequence[DbTicket]
-) -> None:
-    """Raise an error if the totals of seats and tickets don't match."""
-    if len(db_seats) != len(db_tickets):
-        raise ValueError(
-            'The actual quantities of seats and tickets do not match.'
-        )
-
-
-def _occupy_seats(
-    db_seats: Sequence[DbSeat], db_tickets: Sequence[DbTicket]
-) -> None:
-    """Occupy all seats in the group with all tickets from the bundle."""
-    db_seats = _sort_seats(db_seats)
-    db_tickets = _sort_tickets(db_tickets)
-
-    for seat, ticket in zip(db_seats, db_tickets, strict=True):
-        ticket.occupied_seat = seat
-
-
-def _sort_seats(db_seats: Sequence[DbSeat]) -> list[DbSeat]:
-    """Create a list of the seats sorted by their respective coordinates."""
-    return list(sorted(db_seats, key=lambda s: (s.coord_x, s.coord_y)))
-
-
-def _sort_tickets(db_tickets: Sequence[DbTicket]) -> list[DbTicket]:
-    """Create a list of the tickets sorted by creation time (ascending)."""
-    return list(sorted(db_tickets, key=lambda t: t.created_at))
-
-
-def release_seat_group(seat_group_id: SeatGroupID) -> None:
-    """Release a seat group so it becomes available again."""
-    db_occupancy = find_occupancy_for_seat_group(seat_group_id)
-    if db_occupancy is None:
-        raise ValueError('Seat group is not occupied.')
-
-    for db_ticket in db_occupancy.ticket_bundle.tickets:
-        db_ticket.occupied_seat = None
-
-    db.session.delete(db_occupancy)
-
-    db.session.commit()
-
-
-def count_seat_groups_for_party(party_id: PartyID) -> int:
-    """Return the number of seat groups for that party."""
-    return db.session.scalar(
-        select(db.func.count(DbSeatGroup.id)).filter_by(party_id=party_id)
+    db_ticket_bundle = ticket_bundle_service.get_bundle(
+        occupancy.ticket_bundle_id
+    )
+    ticket_bundle = ticket_bundle_service.db_entity_to_ticket_bundle(
+        db_ticket_bundle
     )
 
+    old_group_id = ticket_bundle.occupied_seat_group_id
+    if not old_group_id:
+        return Err(SeatingError('Ticket bundle occupies no seat group.'))
 
-def find_seat_group(seat_group_id: SeatGroupID) -> DbSeatGroup | None:
-    """Return the seat group with that id, or `None` if not found."""
-    return db.session.get(DbSeatGroup, seat_group_id)
+    old_group = find_group(old_group_id)
+    if not old_group:
+        return Err(SeatingError('Seat group to switch away from not found.'))
+
+    match _ensure_group_is_available(new_group):
+        case Err(e):
+            return Err(e)
+
+    party = party_service.get_party(new_group.party_id)
+
+    match seat_group_domain_service.switch_group(
+        party, old_group, new_group, ticket_bundle, initiator
+    ):
+        case Ok((release_event, occupation_event)):
+            pass
+        case Err(e):
+            return Err(e)
+
+    db_tickets = ticket_bundle_service.get_tickets_for_bundle(
+        occupancy.ticket_bundle_id
+    )
+
+    match seat_group_repository.switch_group(occupancy, new_group, db_tickets):
+        case Err(e):
+            return Err(e)
+
+    return Ok((release_event, occupation_event))
 
 
-def find_seat_group_occupied_by_ticket_bundle(
+def _ensure_group_is_available(group: SeatGroup) -> Result[None, SeatingError]:
+    """Return an error if the seat group is occupied."""
+    occupancy = find_occupancy_for_group(group.id)
+    if occupancy is not None:
+        return Err(SeatingError('Seat group is already occupied.'))
+
+    return Ok(None)
+
+
+def release_group(
+    group_id: SeatGroupID, initiator: User
+) -> Result[SeatGroupReleasedEvent, SeatingError]:
+    """Release a seat group so it becomes available again."""
+    group = find_group(group_id)
+    if not group:
+        return Err(SeatingError('Seat group to release not found.'))
+
+    occupancy = find_occupancy_for_group(group.id)
+    if not occupancy:
+        return Err(SeatingError('Seat group to release is not occupied.'))
+
+    party = party_service.get_party(group.party_id)
+
+    match seat_group_domain_service.release_group(party, group, initiator):
+        case Ok(event):
+            pass
+        case Err(e):
+            return Err(e)
+
+    match seat_group_repository.release_group(group_id):
+        case Err(e):
+            return Err(e)
+
+    return Ok(event)
+
+
+def release_potential_group_for_bundle(
+    ticket_bundle_id: TicketBundleID, initiator: User
+) -> Result[None, SeatingError]:
+    """Release the seat group associated with the ticket bundle, if one exists."""
+    seat_group_id = find_group_occupied_by_ticket_bundle(ticket_bundle_id)
+    if seat_group_id is not None:
+        match release_group(seat_group_id, initiator):
+            case Err(e):
+                return Err(
+                    SeatingError(
+                        f'Could not release seat group {seat_group_id}: {e.message}'
+                    )
+                )
+
+    return Ok(None)
+
+
+def count_groups_for_party(party_id: PartyID) -> int:
+    """Return the number of seat groups for that party."""
+    return seat_group_repository.count_groups_for_party(party_id)
+
+
+def find_group(group_id: SeatGroupID) -> SeatGroup | None:
+    """Return the seat group with that ID, or `None` if not found."""
+    db_group_and_seat_ids = seat_group_repository.find_group(group_id)
+
+    if db_group_and_seat_ids is None:
+        return None
+
+    db_group, seat_ids = db_group_and_seat_ids
+    seats = seat_service.get_seats(seat_ids)
+
+    return _db_entity_to_group(db_group, seats)
+
+
+def find_group_occupied_by_ticket_bundle(
     ticket_bundle_id: TicketBundleID,
 ) -> SeatGroupID | None:
     """Return the ID of the seat group occupied by that ticket bundle,
     or `None` if not found.
     """
-    return db.session.execute(
-        select(DbSeatGroupOccupancy.seat_group_id).filter_by(
-            ticket_bundle_id=ticket_bundle_id
-        )
-    ).scalar_one_or_none()
+    return seat_group_repository.find_group_occupied_by_ticket_bundle(
+        ticket_bundle_id
+    )
 
 
-def find_occupancy_for_seat_group(
-    seat_group_id: SeatGroupID,
-) -> DbSeatGroupOccupancy | None:
+def find_occupancy_for_group(
+    group_id: SeatGroupID,
+) -> SeatGroupOccupancy | None:
     """Return the occupancy for that seat group, or `None` if not found."""
-    return db.session.execute(
-        select(DbSeatGroupOccupancy).filter_by(seat_group_id=seat_group_id)
-    ).scalar_one_or_none()
+    db_occupancy = seat_group_repository.find_occupancy_for_group(group_id)
+
+    if db_occupancy is None:
+        return None
+
+    return _db_entity_to_occupancy(db_occupancy)
 
 
-def get_all_seat_groups_for_party(party_id: PartyID) -> Sequence[DbSeatGroup]:
+def get_groups_for_party(party_id: PartyID) -> list[SeatGroup]:
     """Return all seat groups for that party."""
-    return db.session.scalars(
-        select(DbSeatGroup).filter_by(party_id=party_id)
-    ).all()
+
+    def _db_seat_group_to_seat_group(db_group: DbSeatGroup) -> SeatGroup:
+        seat_ids = {db_seat.id for db_seat in db_group.seats}
+        seats = seat_service.get_seats(seat_ids)
+
+        return _db_entity_to_group(db_group, seats)
+
+    db_groups = get_db_groups_for_party(party_id)
+    return [_db_seat_group_to_seat_group(db_group) for db_group in db_groups]
+
+
+def get_db_groups_for_party(party_id: PartyID) -> list[DbSeatGroup]:
+    """Return all seat groups for that party."""
+    return list(seat_group_repository.get_groups_for_party(party_id))
 
 
 def is_seat_part_of_a_group(seat_id: SeatID) -> bool:
     """Return whether or not the seat is part of a seat group."""
-    return db.session.scalar(
-        select(
-            select(DbSeatGroupAssignment).filter_by(seat_id=seat_id).exists()
+    return seat_group_repository.is_seat_part_of_a_group(seat_id)
+
+
+def _db_entity_to_group(db_group: DbSeatGroup, seats: list[Seat]) -> SeatGroup:
+    if db_group.seat_quantity != len(seats):
+        raise ValueError(
+            'Expected seat quantity in group does not match number of seats'
         )
+
+    return SeatGroup(
+        id=db_group.id,
+        party_id=db_group.party_id,
+        ticket_category_id=db_group.ticket_category_id,
+        seat_quantity=db_group.seat_quantity,
+        title=db_group.title,
+        seats=seats,
+    )
+
+
+def _db_entity_to_occupancy(
+    db_occupancy: DbSeatGroupOccupancy,
+) -> SeatGroupOccupancy:
+    return SeatGroupOccupancy(
+        id=db_occupancy.id,
+        group_id=db_occupancy.seat_group_id,
+        ticket_bundle_id=db_occupancy.ticket_bundle_id,
     )

@@ -1,48 +1,51 @@
-FROM python:3.11-bookworm
+FROM python:3.14-trixie
 
 # Install Debian dependencies.
 # A final `apt-get clean` is part of the Debian base image.
-RUN apt-get update \
- && apt-get install --no-install-recommends --yes \
+RUN apt-get install --no-install-recommends --update --yes \
         locales-all \
- && rm -rf /var/lib/apt/lists/*
+    && \
+    rm -rf /var/lib/apt/lists/*
 
 # Don't run as root.
 RUN useradd --create-home byceps
 WORKDIR /home/byceps
 USER byceps
-ENV PATH /home/byceps/.local/bin:$PATH
-ENV PYTHONPATH=/home/byceps/.local/lib/python3.11/site-packages:$PYTHONPATH
+ENV PATH=/home/byceps/.local/bin:$PATH
 
-# Install Python dependencies.
-# First, upgrade Pip itself.
-# psycopg2 is recommended over psycopg2-binary for production
-# use. It needs to be compiled, though, but the base image
-# provides what is needed.
-RUN pip install --no-cache-dir --user --upgrade pip \
- && pip install --no-cache-dir --user psycopg2 uwsgi
+# Install uv.
+COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /bin/
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never
 
 # Install more Python dependencies, as specified by the
 # application. Do this before copying the rest of the
 # application's files to profit from layer caching for as long
 # as the requirements specification stays the same.
-COPY requirements.txt ./
-RUN pip install --no-cache-dir --user --requirement requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
+    --mount=type=bind,source=uv.lock,target=uv.lock \
+    uv sync --extra wsgiserver --frozen --no-editable --no-install-project
 
 # Copy the application into the image.
 COPY . .
 
-# Install the `byceps` command.
-RUN pip install -e .
+# Sync the project.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --extra wsgiserver --frozen --no-editable
 
 EXPOSE 5000
 EXPOSE 8080
 
-CMD [ "uwsgi", \
-      "--callable", "app", \
-      "--enable-threads", \
-      "--http-socket", "0.0.0.0:8080", \
-      "--lazy-apps", \
-      "--uwsgi-socket", "0.0.0.0:5000", \
-      "--wsgi-file", "serve.py" \
+CMD [ \
+        "uv", "run", "--no-sync", \
+        "uwsgi", \
+        "--callable", "app", \
+        "--enable-threads", \
+        "--http-socket", "0.0.0.0:8080", \
+        "--lazy-apps", \
+        "--processes", "8", \
+        "--uwsgi-socket", "0.0.0.0:5000", \
+        "--wsgi-file", "serve_web_apps.py" \
     ]

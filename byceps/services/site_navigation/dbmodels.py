@@ -2,15 +2,15 @@
 byceps.services.site_navigation.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import backref, Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey, UniqueConstraint
+from sqlalchemy.types import UnicodeText, Uuid
 
 
 if TYPE_CHECKING:
@@ -23,7 +23,6 @@ from sqlalchemy.ext.orderinglist import ordering_list
 from byceps.database import db
 from byceps.services.language.dbmodels import DbLanguage
 from byceps.services.site.models import SiteID
-from byceps.util.uuid import generate_uuid7
 
 from .models import NavItemID, NavItemTargetType, NavMenuID
 
@@ -32,28 +31,27 @@ class DbNavMenu(db.Model):
     """A navigation menu."""
 
     __tablename__ = 'site_nav_menus'
-    __table_args__ = (db.UniqueConstraint('site_id', 'name', 'language_code'),)
+    __table_args__ = (UniqueConstraint('site_id', 'name', 'language_code'),)
 
-    id: Mapped[NavMenuID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[NavMenuID] = mapped_column(Uuid, primary_key=True)
     site_id: Mapped[SiteID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('sites.id'), index=True
+        UnicodeText, ForeignKey('sites.id'), index=True
     )
-    name: Mapped[str] = mapped_column(db.UnicodeText, index=True)
+    name: Mapped[str] = mapped_column(UnicodeText, index=True)
     language_code: Mapped[str] = mapped_column(
-        db.UnicodeText,
-        db.ForeignKey('languages.code'),
+        UnicodeText,
+        ForeignKey('languages.code'),
         index=True,
     )
-    language: Mapped[DbLanguage] = relationship(DbLanguage)
+    language: Mapped[DbLanguage] = relationship()
     hidden: Mapped[bool]
     parent_menu_id: Mapped[NavMenuID | None] = mapped_column(
-        db.Uuid, db.ForeignKey('site_nav_menus.id')
+        Uuid, ForeignKey('site_nav_menus.id')
     )
 
     def __init__(
         self,
+        menu_id: NavMenuID,
         site_id: SiteID,
         name: str,
         language_code: str,
@@ -61,6 +59,7 @@ class DbNavMenu(db.Model):
         *,
         parent_menu_id: NavMenuID | None = None,
     ) -> None:
+        self.id = menu_id
         self.site_id = site_id
         self.name = name
         self.language_code = language_code
@@ -72,48 +71,38 @@ class DbNavItem(db.Model):
     """An item of a navigation menu."""
 
     __tablename__ = 'site_nav_menu_items'
-    __table_args__ = (
-        db.UniqueConstraint('menu_id', 'parent_item_id', 'position'),
-    )
+    __table_args__ = (UniqueConstraint('menu_id', 'position'),)
 
-    id: Mapped[NavItemID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[NavItemID] = mapped_column(Uuid, primary_key=True)
     menu_id: Mapped[NavMenuID] = mapped_column(
-        db.Uuid, db.ForeignKey('site_nav_menus.id'), index=True
+        Uuid, ForeignKey('site_nav_menus.id'), index=True
     )
     menu: Mapped[DbNavMenu] = relationship(
-        DbNavMenu,
-        backref=db.backref(
+        backref=backref(
             'items',
             order_by='byceps.services.site_navigation.dbmodels.DbNavItem.position',
             collection_class=ordering_list('position', count_from=1),
         ),
     )
-    parent_item_id: Mapped[NavMenuID | None] = mapped_column(
-        db.Uuid,
-        db.ForeignKey('site_nav_menu_items.id'),
-        index=True,
-    )
     position: Mapped[int]
-    _target_type: Mapped[str] = mapped_column('target_type', db.UnicodeText)
-    target: Mapped[str] = mapped_column(db.UnicodeText)
-    label: Mapped[str] = mapped_column(db.UnicodeText)
-    current_page_id: Mapped[str] = mapped_column(db.UnicodeText)
+    _target_type: Mapped[str] = mapped_column('target_type', UnicodeText)
+    target: Mapped[str] = mapped_column(UnicodeText)
+    label: Mapped[str] = mapped_column(UnicodeText)
+    current_page_id: Mapped[str] = mapped_column(UnicodeText)
     hidden: Mapped[bool]
 
     def __init__(
         self,
+        item_id: NavItemID,
         menu_id: NavMenuID,
-        parent_item_id: NavItemID | None,
         target_type: NavItemTargetType,
         target: str,
         label: str,
         current_page_id: str,
         hidden: bool,
     ) -> None:
+        self.id = item_id
         self.menu_id = menu_id
-        self.parent_item_id = parent_item_id
         self.target_type = target_type
         self.target = target
         self.label = label

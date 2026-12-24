@@ -1,34 +1,40 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from flask import Flask
+from datetime import datetime
+
+import pytest
 
 from byceps.announce.announce import build_announcement_request
-from byceps.events.tourney import (
+from byceps.byceps_app import BycepsApp
+from byceps.services.tourney.events import (
+    EventTourneyParticipant,
     TourneyMatchReadyEvent,
     TourneyMatchResetEvent,
     TourneyMatchScoreConfirmedEvent,
     TourneyMatchScoreRandomizedEvent,
     TourneyMatchScoreSubmittedEvent,
 )
+from byceps.services.tourney.models import BasicTourney, MatchID
 
-from tests.helpers import generate_token, generate_uuid
+from tests.helpers import generate_uuid
 
-from .helpers import assert_text, now
-
-
-OCCURRED_AT = now()
-TOURNEY_ID = str(generate_uuid())
-MATCH_ID = str(generate_uuid())
-PARTICIPANT_1_ID = generate_token()
-PARTICIPANT_1_NAME = 'Die Einen'
-PARTICIPANT_2_ID = generate_token()
-PARTICIPANT_2_NAME = 'Die Anderen'
+from .helpers import assert_text
 
 
-def test_announce_match_ready(app: Flask, webhook_for_irc):
+MATCH_ID = MatchID(generate_uuid())
+
+
+def test_announce_match_ready(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant1: EventTourneyParticipant,
+    participant2: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         'Match "Die Einen" vs. "Die Anderen" '
         'in tourney Octo-Highlander (8on8) '
@@ -36,16 +42,12 @@ def test_announce_match_ready(app: Flask, webhook_for_irc):
     )
 
     event = TourneyMatchReadyEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Octo-Highlander (8on8)',
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant1_id=PARTICIPANT_1_ID,
-        participant1_name=PARTICIPANT_1_NAME,
-        participant2_id=PARTICIPANT_2_ID,
-        participant2_name=PARTICIPANT_2_NAME,
+        participant1=participant1,
+        participant2=participant2,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -53,7 +55,14 @@ def test_announce_match_ready(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_match_reset(app: Flask, webhook_for_irc):
+def test_announce_match_reset(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant1: EventTourneyParticipant,
+    participant2: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         'Match "Die Einen" vs. "Die Anderen" '
         'in tourney Octo-Highlander (8on8) '
@@ -61,16 +70,12 @@ def test_announce_match_reset(app: Flask, webhook_for_irc):
     )
 
     event = TourneyMatchResetEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Octo-Highlander (8on8)',
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant1_id=PARTICIPANT_1_ID,
-        participant1_name=PARTICIPANT_1_NAME,
-        participant2_id=PARTICIPANT_2_ID,
-        participant2_name=PARTICIPANT_2_NAME,
+        participant1=participant1,
+        participant2=participant2,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -78,7 +83,14 @@ def test_announce_match_reset(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_match_score_submitted(app: Flask, webhook_for_irc):
+def test_announce_match_score_submitted(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant1: EventTourneyParticipant,
+    participant2: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         'A result has been entered '
         'for match "Die Einen" vs. "Die Anderen" '
@@ -86,16 +98,12 @@ def test_announce_match_score_submitted(app: Flask, webhook_for_irc):
     )
 
     event = TourneyMatchScoreSubmittedEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Octo-Highlander (8on8)',
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant1_id=PARTICIPANT_1_ID,
-        participant1_name=PARTICIPANT_1_NAME,
-        participant2_id=PARTICIPANT_2_ID,
-        participant2_name=PARTICIPANT_2_NAME,
+        participant1=participant1,
+        participant2=participant2,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -103,7 +111,14 @@ def test_announce_match_score_submitted(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_match_score_confirmed(app: Flask, webhook_for_irc):
+def test_announce_match_score_confirmed(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant1: EventTourneyParticipant,
+    participant2: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         'The result '
         'for match "Die Einen" vs. "Die Anderen" '
@@ -112,16 +127,12 @@ def test_announce_match_score_confirmed(app: Flask, webhook_for_irc):
     )
 
     event = TourneyMatchScoreConfirmedEvent(
-        occurred_at=OCCURRED_AT,
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Octo-Highlander (8on8)',
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant1_id=PARTICIPANT_1_ID,
-        participant1_name=PARTICIPANT_1_NAME,
-        participant2_id=PARTICIPANT_2_ID,
-        participant2_name=PARTICIPANT_2_NAME,
+        participant1=participant1,
+        participant2=participant2,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
@@ -129,7 +140,14 @@ def test_announce_match_score_confirmed(app: Flask, webhook_for_irc):
     assert_text(actual, expected_text)
 
 
-def test_announce_match_score_randomized(app: Flask, webhook_for_irc):
+def test_announce_match_score_randomized(
+    app: BycepsApp,
+    now: datetime,
+    tourney: BasicTourney,
+    participant1: EventTourneyParticipant,
+    participant2: EventTourneyParticipant,
+    webhook_for_irc,
+):
     expected_text = (
         'A random result has been entered '
         'for match "Die Einen" vs. "Die Anderen" '
@@ -137,18 +155,32 @@ def test_announce_match_score_randomized(app: Flask, webhook_for_irc):
     )
 
     event = TourneyMatchScoreRandomizedEvent(
-        occurred_at=now(),
-        initiator_id=None,
-        initiator_screen_name=None,
-        tourney_id=TOURNEY_ID,
-        tourney_title='Octo-Highlander (8on8)',
+        occurred_at=now,
+        initiator=None,
+        tourney=tourney,
         match_id=MATCH_ID,
-        participant1_id=PARTICIPANT_1_ID,
-        participant1_name=PARTICIPANT_1_NAME,
-        participant2_id=PARTICIPANT_2_ID,
-        participant2_name=PARTICIPANT_2_NAME,
+        participant1=participant1,
+        participant2=participant2,
     )
 
     actual = build_announcement_request(event, webhook_for_irc)
 
     assert_text(actual, expected_text)
+
+
+# helpers
+
+
+@pytest.fixture(scope='module')
+def tourney(make_basic_tourney) -> BasicTourney:
+    return make_basic_tourney(title='Octo-Highlander (8on8)')
+
+
+@pytest.fixture(scope='module')
+def participant1(make_event_tourney_participant) -> EventTourneyParticipant:
+    return make_event_tourney_participant(name='Die Einen')
+
+
+@pytest.fixture(scope='module')
+def participant2(make_event_tourney_participant) -> EventTourneyParticipant:
+    return make_event_tourney_participant(name='Die Anderen')

@@ -4,9 +4,9 @@ byceps.cli.command.generate_secret_key
 
 Generate a secure secret key.
 
-Suitable as a value for ``SECRET_KEY`` in a BYCEPS configuration file.
+Suitable as a value for ``secret_key`` in a BYCEPS configuration file.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 

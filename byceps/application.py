@@ -2,130 +2,105 @@
 byceps.application
 ~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
-from collections.abc import Iterator
-import os
-from pathlib import Path
+from datetime import timedelta
 from typing import Any
 
-from flask import abort, Flask
 from flask_babel import Babel
 import jinja2
 from redis import Redis
-import rtoml
 import structlog
-from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from byceps import config, config_defaults
 from byceps.announce.announce import enable_announcements
-from byceps.blueprints.admin.blueprints import register_admin_blueprints
-from byceps.blueprints.api.blueprints import register_api_blueprints
-from byceps.blueprints.site.blueprints import register_site_blueprints
-from byceps.config import ConfigurationError, parse_value_from_environment
-from byceps.database import db
-from byceps.util import templatefilters
-from byceps.util.authz import (
-    has_current_user_permission,
-    load_permissions,
+from byceps.blueprints.admin import register_admin_blueprints
+from byceps.blueprints.api import register_api_blueprints
+from byceps.blueprints.site import register_site_blueprints
+from byceps.config.converter import convert_config
+from byceps.config.errors import ConfigurationError
+from byceps.config.integration import parse_value_from_environment
+from byceps.config.models import (
+    AdminWebAppConfig,
+    ApiWebAppConfig,
+    AppConfig,
+    AppMode,
+    BycepsConfig,
+    CliAppConfig,
+    SiteWebAppConfig,
+    WebAppConfig,
+    WorkerAppConfig,
 )
-from byceps.util.framework.blueprint import get_blueprint
+from byceps.database import db
+from byceps.services.jobs.blueprints.admin.views import enable_rq_dashboard
+from byceps.services.site.models import SiteID
+from byceps.util import templatefilters
+from byceps.util.authz import load_permissions
 from byceps.util.l10n import get_current_user_locale
-from byceps.util.templating import SiteTemplateOverridesLoader
+from byceps.util.templating import create_site_template_loader
+
+from .byceps_app import BycepsApp, create_byceps_app
 
 
 log = structlog.get_logger()
 
 
 def create_admin_app(
-    *, config_overrides: dict[str, Any] | None = None
-) -> Flask:
-    if config_overrides is None:
-        config_overrides = {}
-
-    config_overrides['APP_MODE'] = 'admin'
-
-    app = _create_app(config_overrides=config_overrides)
-
-    _dispatch_apps_by_url_path(app, config_overrides)
+    byceps_config: BycepsConfig, app_config: AdminWebAppConfig
+) -> BycepsApp:
+    app = _create_app(byceps_config, app_config)
 
     _log_app_state(app)
 
     return app
 
 
-def create_site_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
-    if config_overrides is None:
-        config_overrides = {}
+def create_site_app(
+    byceps_config: BycepsConfig, app_config: SiteWebAppConfig
+) -> BycepsApp:
+    app = _create_app(byceps_config, app_config)
 
-    config_overrides['APP_MODE'] = 'site'
-
-    app = _create_app(config_overrides=config_overrides)
-
-    _init_site_app(app)
+    _init_site_app(app, app_config.site_id)
 
     _log_app_state(app)
 
     return app
 
 
-def create_api_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
-    if config_overrides is None:
-        config_overrides = {}
-
-    config_overrides['APP_MODE'] = 'api'
-
-    app = _create_app(config_overrides=config_overrides)
+def create_api_app(
+    byceps_config: BycepsConfig, app_config: ApiWebAppConfig
+) -> BycepsApp:
+    app = _create_app(byceps_config, app_config)
 
     register_api_blueprints(app)
 
     return app
 
 
-def create_cli_app() -> Flask:
-    config_overrides = {
-        'APP_MODE': 'cli',
-        'DEBUG_TOOLBAR_ENABLED': False,
-        'METRICS_ENABLED': False,
-        'STYLE_GUIDE_ENABLED': False,
-    }
+def create_cli_app(byceps_config: BycepsConfig) -> BycepsApp:
+    app_config = CliAppConfig()
 
-    return _create_app(config_overrides=config_overrides)
+    return _create_app(byceps_config, app_config)
 
 
-def create_metrics_app(database_uri: str) -> Flask:
-    app = Flask(__name__)
+def create_worker_app(byceps_config: BycepsConfig) -> BycepsApp:
+    app_config = WorkerAppConfig()
 
-    app.config['SQLALCHEMY_DATABASE_URI'] = database_uri
-
-    db.init_app(app)
-
-    blueprint = get_blueprint('monitoring.metrics')
-    app.register_blueprint(blueprint)
-
-    return app
+    return _create_app(byceps_config, app_config)
 
 
-def create_worker_app() -> Flask:
-    config_overrides = {
-        'APP_MODE': 'worker',
-        'DEBUG_TOOLBAR_ENABLED': False,
-        'METRICS_ENABLED': False,
-        'STYLE_GUIDE_ENABLED': False,
-    }
+def _create_app(
+    byceps_config: BycepsConfig, app_config: AppConfig
+) -> BycepsApp:
+    """Create the actual Flask-based BYCEPS application."""
+    app = create_byceps_app(byceps_config, app_config)
 
-    return _create_app(config_overrides=config_overrides)
+    # Avoid connection errors after database becomes temporarily
+    # unreachable, then becomes reachable again.
+    app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'pool_pre_ping': True}
 
-
-def _create_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
-    """Create the actual Flask application."""
-    app = Flask('byceps')
-
-    _configure(app, config_overrides)
+    _configure(app, byceps_config, app_config)
 
     app_mode = app.byceps_app_mode
 
@@ -145,17 +120,24 @@ def _create_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
 
     load_permissions()
 
-    app.byceps_feature_states: dict[str, bool] = {
-        'debug': app.debug,
-    }
+    app.byceps_feature_states['debug'] = app.debug
 
-    style_guide_enabled = app.config.get('STYLE_GUIDE_ENABLED', False) and (
+    metrics_enabled = (
+        byceps_config.metrics.enabled and app.byceps_app_mode.is_admin()
+    )
+    app.byceps_feature_states['metrics'] = metrics_enabled
+
+    style_guide_enabled = byceps_config.development.style_guide_enabled and (
         app_mode.is_admin() or app_mode.is_site()
     )
     app.byceps_feature_states['style_guide'] = style_guide_enabled
 
     if app_mode.is_admin():
-        register_admin_blueprints(app, style_guide_enabled=style_guide_enabled)
+        register_admin_blueprints(
+            app,
+            metrics_enabled=metrics_enabled,
+            style_guide_enabled=style_guide_enabled,
+        )
         _enable_rq_dashboard(app)
     elif app_mode.is_site():
         register_site_blueprints(app, style_guide_enabled=style_guide_enabled)
@@ -167,7 +149,7 @@ def _create_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
     enable_announcements()
 
     debug_toolbar_enabled = (
-        app.config.get('DEBUG_TOOLBAR_ENABLED', False)
+        byceps_config.development.toolbar_enabled
         and (app_mode.is_admin() or app_mode.is_site())
         and app.debug
     )
@@ -179,71 +161,78 @@ def _create_app(*, config_overrides: dict[str, Any] | None = None) -> Flask:
 
 
 def _configure(
-    app: Flask, config_overrides: dict[str, Any] | None = None
+    app: BycepsApp, byceps_config: BycepsConfig, app_config: AppConfig
 ) -> None:
     """Configure application from file, environment variables, and defaults."""
-    app.config.from_object(config_defaults)
+    data = _assemble_configuration(byceps_config, app_config)
+    app.config.from_mapping(data)
 
-    config_filename_str = os.environ.get('BYCEPS_CONFIG')
-    if config_filename_str is not None:
-        if isinstance(config_filename_str, str):
-            config_filename = Path(config_filename_str)
 
-        app.config.from_file(str(config_filename), load=rtoml.load)
+def _assemble_configuration(
+    byceps_config: BycepsConfig, app_config: AppConfig
+) -> dict[str, Any]:
+    """Assemble configuration."""
+    data = {
+        # login sessions
+        'PERMANENT_SESSION_LIFETIME': timedelta(14),
+        'SESSION_COOKIE_SAMESITE': 'Lax',
+        'SESSION_COOKIE_SECURE': True,
+        # Limit incoming request content.
+        'MAX_CONTENT_LENGTH': 4000000,
+    }
 
-    if config_overrides is not None:
-        app.config.from_mapping(config_overrides)
+    data.update(convert_config(byceps_config))
+
+    if isinstance(app_config, WebAppConfig):
+        data['SERVER_NAME'] = app_config.server_name
 
     # Allow configuration values to be overridden by environment variables.
-    app.config.update(_get_config_from_environment())
+    data.update(_get_config_from_environment())
 
-    _ensure_required_config_keys(app)
+    _ensure_required_config_keys(data)
 
-    config.init_app(app)
+    locale = data['LOCALE']
+    data['BABEL_DEFAULT_LOCALE'] = locale
+
+    timezone = data['TIMEZONE']
+    data['BABEL_DEFAULT_TIMEZONE'] = timezone
+    data['SHOP_ORDER_EXPORT_TIMEZONE'] = timezone
+
+    return data
 
 
-def _get_config_from_environment() -> Iterator[tuple[str, Any]]:
+def _get_config_from_environment() -> dict[str, Any]:
     """Obtain selected config values from environment variables."""
+    data = {}
+
     for key in (
-        'APP_MODE',
-        'DEBUG',
-        'DEBUG_TOOLBAR_ENABLED',
-        'MAIL_HOST',
-        'MAIL_PASSWORD',
-        'MAIL_PORT',
-        'MAIL_STARTTLS',
-        'MAIL_SUPPRESS_SEND',
-        'MAIL_USE_SSL',
-        'MAIL_USERNAME',
-        'METRICS_ENABLED',
-        'PROPAGATE_EXCEPTIONS',
         'REDIS_URL',
-        'SECRET_KEY',
         'SESSION_COOKIE_SECURE',
-        'SITE_ID',
         'SQLALCHEMY_DATABASE_URI',
-        'STYLE_GUIDE_ENABLED',
     ):
         value = parse_value_from_environment(key)
         if value is not None:
-            yield key, value
+            data[key] = value
+
+    return data
 
 
-def _ensure_required_config_keys(app: Flask) -> None:
+def _ensure_required_config_keys(config: dict[str, Any]) -> None:
     """Ensure the required configuration keys have values."""
     for key in (
-        'APP_MODE',
+        'LOCALE',
         'REDIS_URL',
         'SECRET_KEY',
         'SQLALCHEMY_DATABASE_URI',
+        'TIMEZONE',
     ):
-        if not app.config.get(key):
+        if not config.get(key):
             raise ConfigurationError(
                 f'Missing value for configuration key "{key}".'
             )
 
 
-def _add_static_file_url_rules(app: Flask) -> None:
+def _add_static_file_url_rules(app: BycepsApp) -> None:
     """Add URL rules to for static files."""
     app.add_url_rule(
         '/static_sites/<site_id>/<path:filename>',
@@ -253,30 +242,13 @@ def _add_static_file_url_rules(app: Flask) -> None:
     )
 
 
-def _init_site_app(app: Flask) -> None:
+def _init_site_app(app: BycepsApp, site_id: SiteID) -> None:
     """Initialize site application."""
     # Incorporate site-specific template overrides.
-    app.jinja_loader = SiteTemplateOverridesLoader()
+    app.jinja_loader = create_site_template_loader(site_id)
 
 
-def _dispatch_apps_by_url_path(
-    app: Flask,
-    config_overrides: dict[str, Any] | None,
-) -> None:
-    mounts = {}
-
-    metrics_enabled = (
-        app.config['METRICS_ENABLED'] and app.byceps_app_mode.is_admin()
-    )
-    if metrics_enabled:
-        metrics_app = create_metrics_app(app.config['SQLALCHEMY_DATABASE_URI'])
-        mounts['/metrics'] = metrics_app
-    app.byceps_feature_states['metrics'] = metrics_enabled
-
-    app.wsgi_app = DispatcherMiddleware(app.wsgi_app, mounts)
-
-
-def _enable_debug_toolbar(app: Flask) -> None:
+def _enable_debug_toolbar(app: BycepsApp) -> None:
     try:
         from flask_debugtoolbar import DebugToolbarExtension
     except ImportError:
@@ -290,28 +262,23 @@ def _enable_debug_toolbar(app: Flask) -> None:
     DebugToolbarExtension(app)
 
 
-def _enable_rq_dashboard(app: Flask) -> None:
-    import rq_dashboard
-
-    @rq_dashboard.blueprint.before_request
-    def require_permission():
-        if not has_current_user_permission('jobs.view'):
-            abort(403)
-
+def _enable_rq_dashboard(app: BycepsApp) -> None:
     app.config['RQ_DASHBOARD_REDIS_URL'] = app.config['REDIS_URL']
-
-    rq_dashboard.web.setup_rq_connection(app)
-    app.register_blueprint(rq_dashboard.blueprint, url_prefix='/admin/rq')
-
+    enable_rq_dashboard(app, '/rq')
     app.byceps_feature_states['rq_dashboard'] = True
 
 
-def _log_app_state(app: Flask) -> None:
+def _log_app_state(app: BycepsApp) -> None:
+    event_kw = {'app_mode': app.byceps_app_mode.name}
+
     features = {
         name: (enabled and 'enabled' or 'disabled')
         for name, enabled in app.byceps_feature_states.items()
     }
+    event_kw.update(features)
 
-    log.info(
-        'Application created', app_mode=app.byceps_app_mode.name, **features
-    )
+    match app.byceps_app_mode:
+        case AppMode.site:
+            event_kw['site_id'] = str(app.site_id)
+
+    log.info('Application created', **event_kw)

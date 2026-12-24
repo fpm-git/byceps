@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -15,9 +15,7 @@ from byceps.services.ticketing import (
 
 @pytest.fixture()
 def ticket(admin_app, category, ticket_owner):
-    return ticket_creation_service.create_ticket(
-        category.party_id, category.id, ticket_owner
-    )
+    return ticket_creation_service.create_ticket(category, ticket_owner)
 
 
 def test_check_in_user(admin_app, party, ticket, ticketing_admin, make_user):

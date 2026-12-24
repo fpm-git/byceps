@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -18,7 +18,7 @@ def test_award_badge(api_client, api_client_authz_header, user, admin_user):
     before = user_badge_awarding_service.get_awardings_of_badge(badge.id)
     assert before == set()
 
-    url = '/v1/user_badges/awardings'
+    url = 'http://api.acmecon.test/v1/user_badges/awardings'
     headers = [api_client_authz_header]
     json_data = {
         'badge_slug': 'supporter',
@@ -30,4 +30,10 @@ def test_award_badge(api_client, api_client_authz_header, user, admin_user):
     assert response.status_code == 204
 
     actual = user_badge_awarding_service.get_awardings_of_badge(badge.id)
-    assert actual == {QuantifiedBadgeAwarding(badge.id, user.id, 1)}
+    assert actual == {
+        QuantifiedBadgeAwarding(
+            badge_id=badge.id,
+            awardee_id=user.id,
+            quantity=1,
+        )
+    }
