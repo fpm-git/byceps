@@ -2,20 +2,19 @@
 byceps.services.authn.identity_tag.authn_identity_tag_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2022-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from uuid import UUID
 
 from sqlalchemy import delete, select
 
 from byceps.database import db
-from byceps.services.user import user_log_service, user_service
-from byceps.services.user.models.log import UserLogEntry
-from byceps.services.user.models.user import User
+from byceps.services.user import user_service
+from byceps.services.user.log import user_log_service
+from byceps.services.user.log.models import UserLogEntry
+from byceps.services.user.models import User
 
 from . import authn_identity_tag_domain_service
 from .dbmodels import DbUserIdentityTag
@@ -31,7 +30,7 @@ def create_tag(
     suspended: bool = False,
 ) -> UserIdentityTag:
     """Create a tag."""
-    tag, event, log_entry = authn_identity_tag_domain_service.create_tag(
+    tag, _, log_entry = authn_identity_tag_domain_service.create_tag(
         creator, identifier, user, note=note, suspended=suspended
     )
 
@@ -62,9 +61,7 @@ def _persist_tag_creation(
 
 def delete_tag(tag: UserIdentityTag, initiator: User) -> None:
     """Delete a tag."""
-    event, log_entry = authn_identity_tag_domain_service.delete_tag(
-        tag, initiator
-    )
+    _, log_entry = authn_identity_tag_domain_service.delete_tag(tag, initiator)
 
     db.session.execute(
         delete(DbUserIdentityTag).where(DbUserIdentityTag.id == tag.id)
@@ -78,9 +75,7 @@ def delete_tag(tag: UserIdentityTag, initiator: User) -> None:
 
 def find_tag(tag_id: UUID) -> UserIdentityTag | None:
     """Return the tag, if found."""
-    db_tag = db.session.execute(
-        select(DbUserIdentityTag).filter_by(id=tag_id)
-    ).scalar_one_or_none()
+    db_tag = db.session.get(DbUserIdentityTag, tag_id)
 
     if db_tag is None:
         return None

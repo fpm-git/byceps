@@ -2,7 +2,7 @@
 byceps.services.shop.catalog.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import NewType
 from uuid import UUID
 
-from byceps.services.shop.article.models import ArticleNumber
+from byceps.services.shop.product.models import ProductID
 from byceps.services.shop.shop.models import ShopID
 
 
@@ -20,28 +20,28 @@ CatalogID = NewType('CatalogID', UUID)
 CollectionID = NewType('CollectionID', UUID)
 
 
-CatalogArticleID = NewType('CatalogArticleID', UUID)
+CatalogProductID = NewType('CatalogProductID', UUID)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Catalog:
     id: CatalogID
     shop_id: ShopID
     title: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Collection:
     id: CollectionID
     catalog_id: CatalogID
     title: str
     position: int
-    article_numbers: list[ArticleNumber]
+    product_ids: set[ProductID]
 
 
-@dataclass(frozen=True)
-class CatalogArticle:
-    id: CatalogArticleID
+@dataclass(frozen=True, kw_only=True)
+class CatalogProduct:
+    id: CatalogProductID
     collection_id: CollectionID
-    article_number: ArticleNumber
+    product_id: ProductID
     position: int

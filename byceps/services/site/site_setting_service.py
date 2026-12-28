@@ -2,11 +2,9 @@
 byceps.services.site.site_setting_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
@@ -96,7 +94,7 @@ def get_settings(site_id: SiteID) -> set[SiteSetting]:
 
 def _db_entity_to_site_setting(db_setting: DbSiteSetting) -> SiteSetting:
     return SiteSetting(
-        db_setting.site_id,
-        db_setting.name,
-        db_setting.value,
+        site_id=db_setting.site_id,
+        name=db_setting.name,
+        value=db_setting.value,
     )

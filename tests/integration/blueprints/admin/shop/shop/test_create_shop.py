@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -8,6 +8,9 @@ import pytest
 from byceps.services.shop.shop import shop_service
 
 from tests.helpers import log_in_user
+
+
+BASE_URL = 'http://admin.acmecon.test'
 
 
 @pytest.fixture(scope='package')
@@ -31,7 +34,7 @@ def test_create_shop(make_brand, shop_admin_client):
 
     assert shop_service.find_shop_for_brand(brand.id) is None
 
-    url = f'/shop/shop/for_brand/{brand.id}'
+    url = f'{BASE_URL}/shop/shop/for_brand/{brand.id}'
     form_data = {'currency': 'EUR'}
     response = shop_admin_client.post(url, data=form_data)
     assert response.status_code == 302

@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -9,7 +9,7 @@ from byceps.services.ticketing import ticket_creation_service
 
 
 def test_get_sale_stats(party, tickets, api_client, api_client_authz_header):
-    url = f'/v1/ticketing/sale_stats/{party.id}'
+    url = f'http://api.acmecon.test/v1/ticketing/sale_stats/{party.id}'
     headers = [api_client_authz_header]
 
     response = api_client.get(url, headers=headers)
@@ -25,9 +25,7 @@ def test_get_sale_stats(party, tickets, api_client, api_client_authz_header):
 @pytest.fixture(scope='session')
 def party(brand, make_party):
     party_id = 'for-the-stats'
-    return make_party(
-        brand.id, party_id, title=party_id, max_ticket_quantity=1348
-    )
+    return make_party(brand, party_id, title=party_id, max_ticket_quantity=1348)
 
 
 @pytest.fixture()
@@ -36,4 +34,4 @@ def tickets(party, make_ticket_category, user):
     quantity = 5
 
     for _ in range(quantity):
-        ticket_creation_service.create_ticket(party.id, category.id, user)
+        ticket_creation_service.create_ticket(category, user)

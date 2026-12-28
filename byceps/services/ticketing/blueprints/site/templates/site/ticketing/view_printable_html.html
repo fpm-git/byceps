@@ -1,0 +1,109 @@
+{%- from 'macros/user.html' import render_user_screen_name -%}
+
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ticket {{ ticket_code }} – {{ party_title }}</title>
+    <style>
+body {
+  font-family: sans-serif;
+}
+
+@page {
+  color: #333;
+  margin: 1cm;
+  size: A4;
+}
+
+.ticket {
+  align-items: flex-start;
+  border: #bbb solid 0.25pt;
+  display: flex;
+  flex-direction: column;
+  padding: 1cm;
+}
+
+h1 {
+  margin-top: 0;
+}
+
+h2 {
+  margin-bottom: 0.5rem;
+}
+
+.subtitle {
+  font-size: 1.4rem;
+}
+
+table {
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+
+th,
+td {
+  padding: 0.25rem 1em 0.25rem 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.dimmed {
+  opacity: 0.5;
+}
+
+{% include 'site/ticketing/_printable_html_styles.html' ignore missing %}
+    </style>
+  </head>
+  <body>
+    <div class="ticket">
+
+      <div class="party-logo"></div>
+
+      <h1>
+        {{ _('Ticket') }} {{ ticket_code }}<br>
+        <span class="dimmed subtitle">{{ party_title }}</span>
+      </h1>
+
+      <img src="data:image/svg+xml,{{ barcode_svg_inline|safe }}">
+
+      <h2>{{ pgettext('ticket', 'User') }}</h2>
+      {%- if ticket_user %}
+      <table>
+        <tr>
+          <th>{{ _('Username') }}:</th>
+          <td>{{ render_user_screen_name(ticket_user)|fallback }}</td>
+        </tr>
+        <tr>
+          <th>{{ _('Name') }}:</th>
+          <td>{{ ticket_user.detail.full_name|fallback }}</td>
+        </tr>
+      </table>
+      {%- else %}
+      <div>{{ _('not assigned')|dim }}</div>
+      {%- endif %}
+
+      <h2>{{ _('Buyer') }}</h2>
+      <table>
+        <tr>
+          <th>{{ _('Username') }}:</th>
+          <td>{{ render_user_screen_name(ticket_owner) }}</td>
+        </tr>
+        <tr>
+          <th>{{ _('Name') }}:</th>
+          <td>{{ ticket_owner.detail.full_name }}</td>
+        </tr>
+      </table>
+
+      <h2>{{ _('Category') }}</h2>
+      <div>{{ ticket_category_title }}</div>
+
+      <h2>{{ _('Seat') }}</h2>
+      <div>{{ occupied_seat.label|fallback(_('unnamed')) if occupied_seat else _('not assigned')|dim }}</div>
+
+    </div>
+
+  </body>
+</html>

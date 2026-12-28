@@ -2,11 +2,9 @@
 byceps.services.orga.orga_birthday_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
 from itertools import islice
@@ -14,10 +12,9 @@ from itertools import islice
 from sqlalchemy import select
 
 from byceps.database import db
-from byceps.services.user import user_avatar_service
-from byceps.services.user.dbmodels.detail import DbUserDetail
-from byceps.services.user.dbmodels.user import DbUser
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user import user_service
+from byceps.services.user.dbmodels import DbUser, DbUserDetail
+from byceps.services.user.models import User
 
 from .dbmodels import DbOrgaFlag
 from .models import Birthday
@@ -48,48 +45,31 @@ def collect_orgas_with_next_birthdays(
 
 def _collect_orgas_with_known_birthdays() -> Iterator[tuple[User, Birthday]]:
     """Yield all organizers whose birthday is known."""
-    users = (
-        db.session.scalars(
-            select(DbUser)
+    user_ids_and_dates_of_birth = (
+        db.session.execute(
+            select(DbUser.id, DbUserDetail.date_of_birth)
             .join(DbOrgaFlag)
             .join(DbUserDetail)
             .filter(DbUserDetail.date_of_birth.is_not(None))
-            .options(db.joinedload(DbUser.detail))
         )
         .unique()
         .all()
     )
 
-    user_ids = {user.id for user in users}
-    avatar_urls_by_user_id = user_avatar_service.get_avatar_urls_for_users(
-        user_ids
+    user_ids = {user_id for user_id, _ in user_ids_and_dates_of_birth}
+
+    users_by_id = user_service.get_users_indexed_by_id(
+        user_ids, include_avatars=True
     )
 
-    for user in users:
-        user_dto = _to_user_dto(user, avatar_urls_by_user_id)
-        birthday = Birthday(user.detail.date_of_birth)
-        yield user_dto, birthday
-
-
-def _to_user_dto(
-    user: DbUser, avatar_urls_by_user_id: dict[UserID, str | None]
-) -> User:
-    """Create user DTO from database entity."""
-    avatar_url = avatar_urls_by_user_id.get(user.id)
-
-    return User(
-        id=user.id,
-        screen_name=user.screen_name,
-        initialized=user.initialized,
-        suspended=user.suspended,
-        deleted=user.deleted,
-        locale=user.locale,
-        avatar_url=avatar_url,
-    )
+    for user_id, date_of_birth in user_ids_and_dates_of_birth:
+        user = users_by_id[user_id]
+        birthday = Birthday(date_of_birth)
+        yield user, birthday
 
 
 def sort_users_by_next_birthday(
-    users_and_birthdays: Iterable[tuple[User, Birthday]]
+    users_and_birthdays: Iterable[tuple[User, Birthday]],
 ) -> list[tuple[User, Birthday]]:
     return list(
         sorted(

@@ -2,11 +2,9 @@
 byceps.services.authz.authz_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
@@ -15,17 +13,15 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
 from byceps.database import db
-from byceps.events.authz import (
-    RoleAssignedToUserEvent,
-    RoleDeassignedFromUserEvent,
-)
-from byceps.services.user import user_log_service, user_service
-from byceps.services.user.models.log import UserLogEntry
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user import user_service
+from byceps.services.user.log import user_log_service
+from byceps.services.user.log.models import UserLogEntry
+from byceps.services.user.models import User, UserID
 from byceps.util.result import Err, Ok, Result
 
 from . import authz_domain_service
 from .dbmodels import DbRole, DbRolePermission, DbUserRole
+from .events import RoleAssignedToUserEvent, RoleDeassignedFromUserEvent
 from .models import PermissionID, Role, RoleID
 
 
@@ -54,7 +50,7 @@ def delete_role(role_id: RoleID) -> None:
 
 
 def find_role(role_id: RoleID) -> Role | None:
-    """Return the role with that id, or `None` if not found."""
+    """Return the role with that ID, or `None` if not found."""
     db_role = db.session.get(DbRole, role_id)
 
     if db_role is None:
@@ -100,7 +96,7 @@ def assign_permission_to_role(
 def deassign_permission_from_role(
     permission_id: PermissionID, role_id: RoleID
 ) -> Result[None, str]:
-    """Dessign the permission from the role."""
+    """Deassign the permission from the role."""
     db_role_permission = db.session.get(
         DbRolePermission, (role_id, permission_id)
     )
@@ -184,12 +180,15 @@ def deassign_all_roles_from_user(
 
 def _is_role_assigned_to_user(role_id: RoleID, user_id: UserID) -> bool:
     """Determine if the role is assigned to the user or not."""
-    return db.session.scalar(
-        select(
-            db.exists()
-            .where(DbUserRole.role_id == role_id)
-            .where(DbUserRole.user_id == user_id)
+    return (
+        db.session.scalar(
+            select(
+                db.exists()
+                .where(DbUserRole.role_id == role_id)
+                .where(DbUserRole.user_id == user_id)
+            )
         )
+        or False
     )
 
 
@@ -234,9 +233,9 @@ def get_all_role_ids() -> set[RoleID]:
     return set(role_ids)
 
 
-def get_all_roles_with_permissions_and_users() -> (
-    list[tuple[Role, set[PermissionID], set[User]]]
-):
+def get_all_roles_with_permissions_and_users() -> list[
+    tuple[Role, set[PermissionID], set[User]]
+]:
     """Return all roles with titles, permission IDs, and assigned users."""
     db_roles = (
         db.session.scalars(

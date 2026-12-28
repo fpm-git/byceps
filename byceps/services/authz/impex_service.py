@@ -4,11 +4,9 @@ byceps.services.authz.impex_service
 
 Import/export
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -28,6 +26,12 @@ from .models import PermissionID, RoleID
 # import
 
 
+@dataclass(frozen=True, kw_only=True)
+class ImportedRoleCounts:
+    imported: int
+    skipped: int
+
+
 def import_roles(path: Path) -> ImportedRoleCounts:
     """Import roles and their assigned permissions from TOML."""
     data = rtoml.load(path)
@@ -36,7 +40,7 @@ def import_roles(path: Path) -> ImportedRoleCounts:
 
 
 def _create_roles(
-    roles: list[dict[str, str | list[str]]]
+    roles: list[dict[str, str | list[str]]],
 ) -> ImportedRoleCounts:
     imported_roles_count = 0
     skipped_roles_count = 0
@@ -61,12 +65,6 @@ def _create_roles(
         imported=imported_roles_count,
         skipped=skipped_roles_count,
     )
-
-
-@dataclass(frozen=True)
-class ImportedRoleCounts:
-    imported: int
-    skipped: int
 
 
 # -------------------------------------------------------------------- #

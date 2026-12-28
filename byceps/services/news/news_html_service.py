@@ -4,11 +4,9 @@ byceps.services.news.news_html_service
 
 Render HTML fragments from news items and images.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from functools import partial
 from typing import Any

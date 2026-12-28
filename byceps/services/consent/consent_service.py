@@ -2,7 +2,7 @@
 byceps.services.consent.consent_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import select
 
 from byceps.database import db
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 from .dbmodels import DbConsent, DbConsentSubject
 from .models import Consent, ConsentSubjectID
@@ -95,10 +95,13 @@ def has_user_consented_to_subject(
     user_id: UserID, subject_id: ConsentSubjectID
 ) -> bool:
     """Determine if the user has consented to the subject."""
-    return db.session.scalar(
-        select(
-            db.exists()
-            .where(DbConsent.user_id == user_id)
-            .where(DbConsent.subject_id == subject_id)
+    return (
+        db.session.scalar(
+            select(
+                db.exists()
+                .where(DbConsent.user_id == user_id)
+                .where(DbConsent.subject_id == subject_id)
+            )
         )
+        or False
     )

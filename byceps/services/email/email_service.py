@@ -2,7 +2,7 @@
 byceps.services.email.email_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -10,12 +10,17 @@ from email.message import EmailMessage
 from email.utils import parseaddr
 from smtplib import SMTP, SMTP_SSL
 
-from flask import current_app
+import structlog
 
+from byceps.byceps_app import get_current_byceps_app
+from byceps.config.models import SmtpConfig
 from byceps.util.jobqueue import enqueue
 from byceps.util.result import Err, Ok, Result
 
 from .models import Message, NameAndAddress
+
+
+log = structlog.get_logger()
 
 
 def parse_address(address_str: str) -> Result[NameAndAddress, str]:
@@ -55,14 +60,16 @@ def send_email(
 
 def send(sender: str, recipients: list[str], subject: str, body: str) -> None:
     """Assemble and send e-mail."""
-    if current_app.config.get('MAIL_SUPPRESS_SEND', False):
-        current_app.logger.debug('Suppressing sending of email.')
+    smtp_config = get_current_byceps_app().byceps_config.smtp
+
+    if smtp_config.suppress_send:
+        log.debug('Suppressing sending of email.')
         return
 
     message = _build_message(sender, recipients, subject, body)
 
-    current_app.logger.debug('Sending email.')
-    _send_via_smtp(message)
+    log.debug('Sending email.')
+    _send_via_smtp(smtp_config, message)
 
 
 def _build_message(
@@ -77,29 +84,34 @@ def _build_message(
     return message
 
 
-def _send_via_smtp(message: EmailMessage) -> None:
+def _send_via_smtp(smtp_config: SmtpConfig, message: EmailMessage) -> None:
     """Send email via SMTP."""
-    config = current_app.config
-
-    host = config.get('MAIL_HOST', 'localhost')
-    port = config.get('MAIL_PORT', 25)
-    starttls = config.get('MAIL_STARTTLS', False)
-    use_ssl = config.get('MAIL_USE_SSL', False)
-    username = config.get('MAIL_USERNAME', None)
-    password = config.get('MAIL_PASSWORD', None)
-
-    if use_ssl:
-        with SMTP_SSL(host, port) as smtp:
-            if username and password:
-                smtp.login(username, password)
-
-            smtp.send_message(message)
+    if smtp_config.use_ssl:
+        _send_via_smtp_with_ssl(smtp_config, message)
     else:
-        with SMTP(host, port) as smtp:
-            if starttls:
-                smtp.starttls()
+        _send_via_smtp_without_ssl(smtp_config, message)
 
-            if username and password:
-                smtp.login(username, password)
 
-            smtp.send_message(message)
+def _send_via_smtp_with_ssl(
+    smtp_config: SmtpConfig, message: EmailMessage
+) -> None:
+    """Send email via SMTP with SSL."""
+    with SMTP_SSL(smtp_config.host, smtp_config.port) as smtp:
+        if smtp_config.username and smtp_config.password:
+            smtp.login(smtp_config.username, smtp_config.password)
+
+        smtp.send_message(message)
+
+
+def _send_via_smtp_without_ssl(
+    smtp_config: SmtpConfig, message: EmailMessage
+) -> None:
+    """Send email via SMTP without SSL (but potentially with STARTTLS)."""
+    with SMTP(smtp_config.host, smtp_config.port) as smtp:
+        if smtp_config.starttls:
+            smtp.starttls()
+
+        if smtp_config.username and smtp_config.password:
+            smtp.login(smtp_config.username, smtp_config.password)
+
+        smtp.send_message(message)

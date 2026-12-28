@@ -2,16 +2,15 @@
 byceps.services.webhooks.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from typing import Any, TYPE_CHECKING
-from uuid import UUID
 
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import UnicodeText, Uuid
 
 
 if TYPE_CHECKING:
@@ -21,9 +20,8 @@ else:
 from sqlalchemy.ext.mutable import MutableDict, MutableList
 
 from byceps.database import db
-from byceps.util.uuid import generate_uuid4
 
-from .models import EventFilters
+from .models import EventFilters, OutgoingWebhookFormat, WebhookID
 
 
 class DbOutgoingWebhook(db.Model):
@@ -31,29 +29,28 @@ class DbOutgoingWebhook(db.Model):
 
     __tablename__ = 'outgoing_webhooks'
 
-    id: Mapped[UUID] = mapped_column(
-        db.Uuid, default=generate_uuid4, primary_key=True
-    )
+    id: Mapped[WebhookID] = mapped_column(Uuid, primary_key=True)
     _event_types: Mapped[list[str]] = mapped_column(
-        'event_types', MutableList.as_mutable(db.JSONB)
+        'event_types', MutableList.as_mutable(JSONB)
     )
     event_filters: Mapped[Any | None] = mapped_column(
-        MutableDict.as_mutable(db.JSONB)
+        MutableDict.as_mutable(JSONB)
     )
-    format: Mapped[str] = mapped_column(db.UnicodeText)
-    text_prefix: Mapped[str | None] = mapped_column(db.UnicodeText)
+    _format: Mapped[str] = mapped_column('format', UnicodeText)
+    text_prefix: Mapped[str | None] = mapped_column(UnicodeText)
     extra_fields: Mapped[Any | None] = mapped_column(
-        MutableDict.as_mutable(db.JSONB)
+        MutableDict.as_mutable(JSONB)
     )
-    url: Mapped[str] = mapped_column(db.UnicodeText)
-    description: Mapped[str | None] = mapped_column(db.UnicodeText)
+    url: Mapped[str] = mapped_column(UnicodeText)
+    description: Mapped[str | None] = mapped_column(UnicodeText)
     enabled: Mapped[bool]
 
     def __init__(
         self,
+        webhook_id: WebhookID,
         event_types: set[str],
         event_filters: EventFilters,
-        format: str,
+        format: OutgoingWebhookFormat,
         url: str,
         enabled: bool,
         *,
@@ -61,9 +58,10 @@ class DbOutgoingWebhook(db.Model):
         extra_fields: dict[str, Any] | None = None,
         description: str | None = None,
     ) -> None:
+        self.id = webhook_id
         self.event_types = event_types
         self.event_filters = event_filters
-        self.format = format
+        self._format = format.name
         self.text_prefix = text_prefix
         self.extra_fields = extra_fields
         self.url = url
@@ -77,3 +75,11 @@ class DbOutgoingWebhook(db.Model):
     @event_types.setter
     def event_types(self, event_types: set[str]) -> None:
         self._event_types = list(event_types)
+
+    @hybrid_property
+    def format(self) -> OutgoingWebhookFormat:
+        return OutgoingWebhookFormat[self._format]
+
+    @format.setter
+    def format(self, format: OutgoingWebhookFormat) -> None:
+        self._format = format.name

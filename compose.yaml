@@ -1,68 +1,70 @@
 x-byceps-base: &byceps-base
   build: .
   volumes:
-    - byceps-data:/home/byceps/data:rw
+    - ./data:/home/byceps/data
+    - ./docker/byceps/config.toml:/home/byceps/config.toml:ro
   depends_on:
     - db
     - redis
 
 x-byceps-base-env: &byceps-base-env
-    REDIS_URL: "redis://redis/0"
-    SECRET_KEY: /run/secrets/secret_key
-    SQLALCHEMY_DATABASE_URI: "postgresql+psycopg2://byceps:byceps@db/byceps"
+  BYCEPS_CONFIG_FILE: /home/byceps/config.toml
 
 services:
 
   db:
-    image: "postgres:15"
+    image: "postgres:17"
     restart: unless-stopped
     volumes:
       - db-data:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: byceps
       POSTGRES_USER: byceps
+    networks:
+      - byceps
 
   redis:
     image: "redis:7"
+    networks:
+      - byceps
 
-  byceps-admin:
+  byceps-apps:
     <<: *byceps-base
     environment:
       <<: *byceps-base-env
-      APP_MODE: admin
-
-  byceps-site:
-    <<: *byceps-base
-    environment:
-      <<: *byceps-base-env
-      APP_MODE: site
-      SITE_ID: cozylan
+    networks:
+      - byceps
+      - proxy
 
   byceps-worker:
     <<: *byceps-base
     environment:
       <<: *byceps-base-env
-      APP_MODE: worker
-    command: ./worker.py
+    command: uv run --no-sync byceps worker
+    networks:
+      - byceps
 
   web:
     image: nginx
     volumes:
-      - ./docker/nginx-templates:/etc/nginx/templates
-      - .:/var/www/byceps
+      - ./docker/nginx/includes:/etc/nginx/includes:ro
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - .:/var/www/byceps:ro
     depends_on:
-      - byceps-admin
-      - byceps-site
+      - byceps-apps
+    environment:
+      SERVER_NAME_ADMIN: admin.byceps.example
+      SERVER_NAME_API: api.byceps.example
+      SERVER_NAME_SITE: cozylan.example
+      UWSGI_ADDRESS: byceps-apps:5000
     ports:
-      - "8081:81"
-      - "8082:82"
-
-secrets:
-  secret_key:
-    # TODO: Generate secret key file with:
-    #       `docker-compose run --rm byceps-admin byceps generate-secret-key > ./secret_key.txt`
-    file: ./secret_key.txt
+      - "8080:80"
+    networks:
+      - proxy
 
 volumes:
-  byceps-data:
   db-data:
+
+networks:
+  byceps:
+  proxy:

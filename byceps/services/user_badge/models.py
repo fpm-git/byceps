@@ -2,11 +2,9 @@
 byceps.services.user_badge.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,13 +12,13 @@ from typing import NewType
 from uuid import UUID
 
 from byceps.services.brand.models import BrandID
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 
 BadgeID = NewType('BadgeID', UUID)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Badge:
     id: BadgeID
     slug: str
@@ -32,7 +30,7 @@ class Badge:
     featured: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BadgeAwarding:
     id: UUID
     badge_id: BadgeID
@@ -40,7 +38,7 @@ class BadgeAwarding:
     awarded_at: datetime
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class QuantifiedBadgeAwarding:
     badge_id: BadgeID
     awardee_id: UserID

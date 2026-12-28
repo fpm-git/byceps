@@ -2,23 +2,21 @@
 byceps.services.shop.order.models.detailed_order
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
+from byceps.services.shop.invoice.models import Invoice
 from byceps.services.shop.shop.models import ShopID
 from byceps.services.shop.storefront.models import StorefrontID
 
-from .invoice import Invoice
 from .order import Address, BaseOrder, LineItem
 from .payment import Payment
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class DetailedOrder(BaseOrder):
     shop_id: ShopID
     storefront_id: StorefrontID
@@ -31,10 +29,10 @@ class DetailedOrder(BaseOrder):
     is_invoiced: bool
     is_processing_required: bool
     is_processed: bool
-    cancelation_reason: str | None
+    cancellation_reason: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AdminDetailedOrder(DetailedOrder):
     invoices: list[Invoice]
     payments: list[Payment]

@@ -2,22 +2,22 @@
 byceps.services.news.news_image_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
+from datetime import datetime
+from pathlib import Path
 from typing import BinaryIO
 
-from flask import current_app
 from sqlalchemy import select
 
+from byceps.byceps_app import get_current_byceps_app
 from byceps.database import db
-from byceps.services.image import image_service
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util import upload
-from byceps.util.image.models import Dimensions, ImageType
+from byceps.util.image.dimensions import determine_dimensions, Dimensions
+from byceps.util.image.image_type import determine_image_type, ImageType
 from byceps.util.result import Err, Ok, Result
 from byceps.util.uuid import generate_uuid7
 
@@ -48,24 +48,24 @@ def create_image(
     attribution: str | None = None,
 ) -> Result[NewsImage, str]:
     """Create an image for a news item."""
-    image_type_result = image_service.determine_image_type(
-        stream, ALLOWED_IMAGE_TYPES
-    )
-    if image_type_result.is_err():
-        return Err(image_type_result.unwrap_err())
-
-    image_type = image_type_result.unwrap()
+    match determine_image_type(stream, ALLOWED_IMAGE_TYPES):
+        case Ok(image_type):
+            pass
+        case Err(e):
+            return Err(e)
 
     if image_type != ImageType.svg:
-        image_dimensions = image_service.determine_dimensions(stream)
+        image_dimensions = determine_dimensions(stream)
         _check_image_dimensions(image_dimensions)
 
     image_id = NewsImageID(generate_uuid7())
+    created_at = datetime.utcnow()
     number = _get_next_available_number(item.id)
     filename = f'{image_id}.{image_type.name}'
 
     db_image = DbNewsImage(
         image_id,
+        created_at,
         creator.id,
         item.id,
         number,
@@ -78,18 +78,12 @@ def create_image(
     db.session.add(db_image)
     db.session.commit()
 
-    path = (
-        current_app.config['PATH_DATA']
-        / 'global'
-        / 'news_channels'
-        / item.channel.id
-        / filename
-    )
+    image = _db_entity_to_image(db_image, item.channel.id)
+
+    path = _assemble_image_file_path(item.channel.id, image.filename)
 
     # Might raise `FileExistsError`.
     upload.store(stream, path, create_parent_path_if_nonexistent=True)
-
-    image = _db_entity_to_image(db_image, item.channel.id)
 
     return Ok(image)
 
@@ -131,10 +125,7 @@ def update_image(
     attribution: str | None = None,
 ) -> NewsImage:
     """Update a news image."""
-    db_image = _find_db_image(image_id)
-
-    if db_image is None:
-        raise ValueError(f'Unknown news image ID "{image_id}".')
+    db_image = _get_db_image(image_id)
 
     db_image.alt_text = alt_text
     db_image.caption = caption
@@ -145,8 +136,22 @@ def update_image(
     return _db_entity_to_image(db_image, db_image.item.channel_id)
 
 
+def delete_image(image_id: NewsImageID) -> None:
+    """Delete a news image."""
+    db_image = _get_db_image(image_id)
+
+    # Delete file.
+    channel_id = db_image.item.channel_id
+    path = _assemble_image_file_path(channel_id, db_image.filename)
+    upload.delete(path)
+
+    # Delete database record.
+    db.session.delete(db_image)
+    db.session.commit()
+
+
 def find_image(image_id: NewsImageID) -> NewsImage | None:
-    """Return the image with that id, or `None` if not found."""
+    """Return the image with that ID, or `None` if not found."""
     db_image = _find_db_image(image_id)
 
     if db_image is None:
@@ -156,7 +161,7 @@ def find_image(image_id: NewsImageID) -> NewsImage | None:
 
 
 def _find_db_image(image_id: NewsImageID) -> DbNewsImage | None:
-    """Return the image with that id, or `None` if not found."""
+    """Return the image with that ID, or `None` if not found."""
     return db.session.scalars(
         select(DbNewsImage)
         .filter(DbNewsImage.id == image_id)
@@ -164,6 +169,26 @@ def _find_db_image(image_id: NewsImageID) -> DbNewsImage | None:
             db.joinedload(DbNewsImage.item).load_only(DbNewsItem.channel_id)
         )
     ).one_or_none()
+
+
+def _get_db_image(image_id: NewsImageID) -> DbNewsImage:
+    """Return the image with that ID."""
+    db_image = _find_db_image(image_id)
+
+    if db_image is None:
+        raise ValueError(f'Unknown news image ID "{image_id}".')
+
+    return db_image
+
+
+def _assemble_image_file_path(channel_id: NewsChannelID, filename: str) -> Path:
+    return (
+        get_current_byceps_app().byceps_config.data_path
+        / 'global'
+        / 'news_channels'
+        / channel_id
+        / filename
+    )
 
 
 def _db_entity_to_image(

@@ -1,8 +1,6 @@
-#!/usr/bin/env python
-
 """Add the attendance of a user at a party to the archive.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 

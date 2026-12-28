@@ -2,11 +2,9 @@
 byceps.services.site.site_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Callable
 import dataclasses
@@ -71,7 +69,6 @@ def update_site(
     site_id: SiteID,
     title: str,
     server_name: str,
-    brand_id: BrandID,
     party_id: PartyID | None,
     enabled: bool,
     user_account_creation_enabled: bool,
@@ -87,7 +84,6 @@ def update_site(
 
     db_site.title = title
     db_site.server_name = server_name
-    db_site.brand_id = brand_id
     db_site.party_id = party_id
     db_site.enabled = enabled
     db_site.user_account_creation_enabled = user_account_creation_enabled
@@ -139,11 +135,11 @@ def get_site(site_id: SiteID) -> Site:
     return _db_entity_to_site(db_site)
 
 
-def get_all_sites() -> set[Site]:
+def get_all_sites() -> list[Site]:
     """Return all sites."""
     db_sites = db.session.scalars(select(DbSite)).all()
 
-    return {_db_entity_to_site(db_site) for db_site in db_sites}
+    return [_db_entity_to_site(db_site) for db_site in db_sites]
 
 
 def get_sites(site_ids: set[SiteID]) -> list[Site]:
@@ -158,18 +154,18 @@ def get_sites(site_ids: set[SiteID]) -> list[Site]:
     return [_db_entity_to_site(db_site) for db_site in db_sites]
 
 
-def get_sites_for_brand(brand_id: BrandID) -> set[Site]:
+def get_sites_for_brand(brand_id: BrandID) -> list[Site]:
     """Return the sites for that brand."""
     db_sites = db.session.scalars(
         select(DbSite).filter_by(brand_id=brand_id)
     ).all()
 
-    return {_db_entity_to_site(db_site) for db_site in db_sites}
+    return [_db_entity_to_site(db_site) for db_site in db_sites]
 
 
 def get_current_sites(
     brand_id: BrandID | None = None, *, include_brands: bool = False
-) -> set[Site | SiteWithBrand]:
+) -> list[Site | SiteWithBrand]:
     """Return all "current" (i.e. enabled and not archived) sites."""
     stmt = select(DbSite)
 
@@ -189,13 +185,29 @@ def get_current_sites(
     else:
         transform = _db_entity_to_site
 
-    return {transform(db_site) for db_site in db_sites}
+    return [transform(db_site) for db_site in db_sites]
+
+
+def is_title_available(title: str) -> bool:
+    """Check if the title is unused."""
+    return not db.session.scalar(
+        select(db.exists().where(db.func.lower(DbSite.title) == title.lower()))
+    )
+
+
+def is_server_name_available(server_name: str) -> bool:
+    """Check if the server name is unused."""
+    return not db.session.scalar(
+        select(
+            db.exists().where(
+                db.func.lower(DbSite.server_name) == server_name.lower()
+            )
+        )
+    )
 
 
 def _db_entity_to_site(db_site: DbSite) -> Site:
-    news_channel_ids = frozenset(
-        channel.id for channel in db_site.news_channels
-    )
+    news_channel_ids = {channel.id for channel in db_site.news_channels}
 
     return Site(
         id=db_site.id,
@@ -219,16 +231,19 @@ def _db_entity_to_site_with_brand(db_site: DbSite) -> SiteWithBrand:
     site = _db_entity_to_site(db_site)
     brand = brand_service._db_entity_to_brand(db_site.brand)
 
-    site_tuple = dataclasses.astuple(site)
-    brand_tuple = (brand,)
+    d = dataclasses.asdict(site)
+    d['brand'] = brand
 
-    return SiteWithBrand(*(site_tuple + brand_tuple))
+    return SiteWithBrand(**d)
 
 
 def add_news_channel(site_id: SiteID, news_channel_id: NewsChannelID) -> None:
     """Add the news channel to the site."""
     db_site = _get_db_site(site_id)
     news_channel = news_channel_service.get_db_channel(news_channel_id)
+
+    if news_channel in db_site.news_channels:
+        return
 
     db_site.news_channels.append(news_channel)
     db.session.commit()
@@ -240,6 +255,9 @@ def remove_news_channel(
     """Remove the news channel from the site."""
     db_site = _get_db_site(site_id)
     news_channel = news_channel_service.get_db_channel(news_channel_id)
+
+    if news_channel not in db_site.news_channels:
+        return
 
     db_site.news_channels.remove(news_channel)
     db.session.commit()

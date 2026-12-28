@@ -2,11 +2,9 @@
 byceps.services.email.email_config_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -91,9 +89,7 @@ def delete_config(brand_id: BrandID) -> bool:
 
 
 def _find_db_config(brand_id: BrandID) -> DbEmailConfig | None:
-    return db.session.scalars(
-        select(DbEmailConfig).filter_by(brand_id=brand_id)
-    ).one_or_none()
+    return db.session.get(DbEmailConfig, brand_id)
 
 
 def get_config(brand_id: BrandID) -> EmailConfig:

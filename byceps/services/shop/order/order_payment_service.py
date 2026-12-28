@@ -2,7 +2,7 @@
 byceps.services.shop.order.order_payment_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -10,19 +10,23 @@ from copy import deepcopy
 from datetime import datetime
 
 from moneyed import Money
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from byceps.database import db
+from byceps.services.shop.order.log import order_log_service
+from byceps.services.shop.order.log.models import OrderLogEntry
 from byceps.services.shop.shop.models import ShopID
 from byceps.services.snippet import snippet_service
+from byceps.services.snippet.errors import SnippetNotFoundError
 from byceps.services.snippet.models import SnippetScope
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util.l10n import format_money
+from byceps.util.result import Err, Ok, Result
 from byceps.util.templating import load_template
 
-from . import order_domain_service, order_log_service
+from . import order_domain_service
 from .dbmodels.payment import DbPayment
-from .models.log import OrderLogEntry
+from .errors import OrderAlreadyCanceledError
 from .models.order import Order, OrderID
 from .models.payment import AdditionalPaymentData, Payment
 
@@ -34,16 +38,20 @@ def add_payment(
     amount: Money,
     initiator: User,
     additional_data: AdditionalPaymentData,
-) -> Payment:
+) -> Result[Payment, OrderAlreadyCanceledError]:
     """Add a payment to an order."""
 
-    payment, log_entry = order_domain_service.create_payment(
+    match order_domain_service.create_payment(
         order, created_at, method, amount, initiator, additional_data
-    )
+    ):
+        case Ok((payment, log_entry)):
+            pass
+        case Err(e):
+            return Err(e)
 
     _persist_payment(payment, log_entry)
 
-    return payment
+    return Ok(payment)
 
 
 def _persist_payment(payment: Payment, log_entry: OrderLogEntry) -> None:
@@ -60,12 +68,6 @@ def _persist_payment(payment: Payment, log_entry: OrderLogEntry) -> None:
     db_log_entry = order_log_service.to_db_entry(log_entry)
     db.session.add(db_log_entry)
 
-    db.session.commit()
-
-
-def delete_payments_for_order(order_id: OrderID) -> None:
-    """Delete all payments that belong to the order."""
-    db.session.execute(delete(DbPayment).where(DbPayment.order_id == order_id))
     db.session.commit()
 
 
@@ -136,21 +138,24 @@ Hier kannst du deine Bestellungen einsehen: https://www.yourparty.example/shop/o
         )
 
 
-def get_email_payment_instructions(order: Order, language_code: str) -> str:
-    """Return the email payment instructions for that order and language.
-
-    Raise error if not found.
-    """
+def get_email_payment_instructions(
+    order: Order, language_code: str
+) -> Result[str, SnippetNotFoundError]:
+    """Return the email payment instructions for that order and language."""
     scope = _build_shop_snippet_scope(order.shop_id)
-    snippet_content = snippet_service.get_snippet_body(
+
+    snippet_content_result = snippet_service.get_snippet_body(
         scope, 'email_payment_instructions', language_code
     )
+    if snippet_content_result.is_err():
+        return Err(snippet_content_result.unwrap_err())
 
-    template = load_template(snippet_content)
-    return template.render(
+    template = load_template(snippet_content_result.unwrap())
+    rendered = template.render(
         order_id=order.id,
         order_number=order.order_number,
     )
+    return Ok(rendered)
 
 
 def create_html_payment_instructions(shop_id: ShopID, creator: User) -> None:
@@ -234,21 +239,24 @@ def create_html_payment_instructions(shop_id: ShopID, creator: User) -> None:
         )
 
 
-def get_html_payment_instructions(order: Order, language_code: str) -> str:
-    """Return the HTML payment instructions for that order and language.
-
-    Raise error if not found.
-    """
+def get_html_payment_instructions(
+    order: Order, language_code: str
+) -> Result[str, SnippetNotFoundError]:
+    """Return the HTML payment instructions for that order and language."""
     scope = _build_shop_snippet_scope(order.shop_id)
-    snippet_content = snippet_service.get_snippet_body(
+
+    snippet_content_result = snippet_service.get_snippet_body(
         scope, 'payment_instructions', language_code
     )
+    if snippet_content_result.is_err():
+        return Err(snippet_content_result.unwrap_err())
 
-    template = load_template(snippet_content)
-    return template.render(
+    template = load_template(snippet_content_result.unwrap())
+    rendered = template.render(
         order_number=order.order_number,
         total_amount=format_money(order.total_amount),
     )
+    return Ok(rendered)
 
 
 def _build_shop_snippet_scope(shop_id: ShopID) -> SnippetScope:

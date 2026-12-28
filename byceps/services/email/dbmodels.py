@@ -2,17 +2,16 @@
 byceps.services.email.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText
 
 from byceps.database import db
 from byceps.services.brand.models import BrandID
-from byceps.util.instances import ReprBuilder
 
 
 class DbEmailConfig(db.Model):
@@ -21,11 +20,11 @@ class DbEmailConfig(db.Model):
     __tablename__ = 'email_configs'
 
     brand_id: Mapped[BrandID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('brands.id'), primary_key=True
+        UnicodeText, ForeignKey('brands.id'), primary_key=True
     )
-    sender_address: Mapped[str] = mapped_column(db.UnicodeText)
-    sender_name: Mapped[str | None] = mapped_column(db.UnicodeText)
-    contact_address: Mapped[str | None] = mapped_column(db.UnicodeText)
+    sender_address: Mapped[str] = mapped_column(UnicodeText)
+    sender_name: Mapped[str | None] = mapped_column(UnicodeText)
+    contact_address: Mapped[str | None] = mapped_column(UnicodeText)
 
     def __init__(
         self,
@@ -39,6 +38,3 @@ class DbEmailConfig(db.Model):
         self.sender_address = sender_address
         self.sender_name = sender_name
         self.contact_address = contact_address
-
-    def __repr__(self) -> str:
-        return ReprBuilder(self).add_with_lookup('brand_id').build()

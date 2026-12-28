@@ -1,11 +1,11 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
-from byceps.blueprints.admin.shop.order.models import OrderStateFilter
+from byceps.services.shop.order.blueprints.admin.models import OrderStateFilter
 from byceps.services.shop.order.models.order import PaymentState
 
 

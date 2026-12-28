@@ -1,9 +1,7 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from byceps.services.guest_server import guest_server_domain_service
 from byceps.services.guest_server.errors import AlreadyApprovedError
@@ -24,10 +22,11 @@ def test_approved_server(make_server, admin_user):
     assert approved_server.approved
 
     assert event.occurred_at is not None
-    assert event.initiator_id == admin_user.id
-    assert event.initiator_screen_name == admin_user.screen_name
-    assert event.owner_id == pending_server.owner.id
-    assert event.owner_screen_name == pending_server.owner.screen_name
+    assert event.initiator is not None
+    assert event.initiator.id == admin_user.id
+    assert event.initiator.screen_name == admin_user.screen_name
+    assert event.owner.id == pending_server.owner.id
+    assert event.owner.screen_name == pending_server.owner.screen_name
     assert event.server_id == pending_server.id
 
 

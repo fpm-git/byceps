@@ -2,11 +2,9 @@
 byceps.services.news.news_channel_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
@@ -23,10 +21,11 @@ def create_channel(
     channel_id: NewsChannelID,
     *,
     announcement_site_id: SiteID | None = None,
+    archived: bool = False,
 ) -> NewsChannel:
     """Create a channel for that brand."""
     db_channel = DbNewsChannel(
-        channel_id, brand.id, announcement_site_id=announcement_site_id
+        channel_id, brand.id, announcement_site_id, archived
     )
 
     db.session.add(db_channel)
@@ -73,7 +72,7 @@ def get_db_channel(channel_id: NewsChannelID) -> DbNewsChannel:
 
 
 def find_channel(channel_id: NewsChannelID) -> NewsChannel | None:
-    """Return the channel with that id, or `None` if not found."""
+    """Return the channel with that ID, or `None` if not found."""
     db_channel = _find_db_channel(channel_id)
 
     if db_channel is None:
@@ -83,7 +82,7 @@ def find_channel(channel_id: NewsChannelID) -> NewsChannel | None:
 
 
 def get_channel(channel_id: NewsChannelID) -> NewsChannel:
-    """Return the channel with that id, or raise an exception."""
+    """Return the channel with that ID, or raise an exception."""
     db_channel = get_db_channel(channel_id)
     return _db_entity_to_channel(db_channel)
 

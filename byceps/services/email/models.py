@@ -2,11 +2,9 @@
 byceps.services.email.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 from email.utils import formataddr
@@ -26,14 +24,14 @@ class NameAndAddress:
         return formataddr((self.name, self.address))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EmailConfig:
     brand_id: BrandID
     sender: NameAndAddress
-    contact_address: str
+    contact_address: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Message:
     sender: NameAndAddress
     recipients: list[str]

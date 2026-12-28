@@ -2,34 +2,29 @@
 tests.helpers
 ~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Iterable
 from contextlib import contextmanager
 from datetime import date, datetime
 from secrets import token_hex
-from typing import Any
 from uuid import UUID
+import uuid
 
-from flask import appcontext_pushed, Flask, g
-from uuid6 import uuid7
+from babel import Locale
+from flask import appcontext_pushed, g
+from secret_type import secret
 
-from byceps.application import (
-    create_admin_app as _create_admin_app,
-    create_api_app as _create_api_app,
-    create_site_app as _create_site_app,
-)
+from byceps.byceps_app import BycepsApp
 from byceps.database import db
-from byceps.services.authn.session import authn_session_service
+from byceps.services.authn.session import authn_session_repository
 from byceps.services.authn.session.models import CurrentUser
 from byceps.services.authz import authz_service
 from byceps.services.authz.models import PermissionID, RoleID
 from byceps.services.board.models import BoardID
-from byceps.services.brand.models import BrandID
+from byceps.services.brand.models import Brand, BrandID
 from byceps.services.party import party_service
 from byceps.services.party.models import Party, PartyID
 from byceps.services.shop.storefront.models import StorefrontID
@@ -40,49 +35,7 @@ from byceps.services.user import (
     user_creation_service,
     user_service,
 )
-from byceps.services.user.models.user import User, UserID
-
-
-CONFIG_OVERRIDES_FOR_TESTS = {
-    'MAIL_SUPPRESS_SEND': True,
-    'JOBS_ASYNC': False,
-    'REDIS_URL': 'redis://127.0.0.1:6379/0',
-    'SECRET_KEY': 'secret-key-for-testing-ONLY',
-    'SQLALCHEMY_DATABASE_URI': 'postgresql+psycopg2://byceps_test:test@127.0.0.1/byceps_test',
-    'TESTING': True,
-}
-
-
-def create_admin_app(config_overrides: dict[str, Any] | None = None) -> Flask:
-    if config_overrides is None:
-        config_overrides = {}
-
-    config_overrides['SERVER_NAME'] = 'admin.acmecon.test'
-
-    config_overrides.update(CONFIG_OVERRIDES_FOR_TESTS)
-
-    return _create_admin_app(config_overrides=config_overrides)
-
-
-def create_api_app() -> Flask:
-    config_overrides = {'SERVER_NAME': 'api.acmecon.test'}
-    config_overrides.update(CONFIG_OVERRIDES_FOR_TESTS)
-
-    return _create_api_app(config_overrides=config_overrides)
-
-
-def create_site_app(
-    site_id: SiteID, config_overrides: dict[str, Any] | None = None
-) -> Flask:
-    if config_overrides is None:
-        config_overrides = {}
-
-    config_overrides['SERVER_NAME'] = 'www.acmecon.test'
-    config_overrides['SITE_ID'] = site_id
-
-    config_overrides.update(CONFIG_OVERRIDES_FOR_TESTS)
-
-    return _create_site_app(config_overrides=config_overrides)
+from byceps.services.user.models import User, UserID
 
 
 def generate_token(n: int = 4) -> str:
@@ -90,21 +43,11 @@ def generate_token(n: int = 4) -> str:
 
 
 def generate_uuid() -> UUID:
-    return uuid7()
+    return uuid.uuid7()
 
 
 @contextmanager
-def current_party_set(app: Flask, party: Party):
-    def handler(sender, **kwargs):
-        g.party_id = party.id
-        g.brand_id = party.brand_id
-
-    with appcontext_pushed.connected_to(handler, app):
-        yield
-
-
-@contextmanager
-def current_user_set(app: Flask, current_user: CurrentUser):
+def current_user_set(app: BycepsApp, current_user: CurrentUser):
     def handler(sender, **kwargs):
         g.user = current_user
 
@@ -123,13 +66,13 @@ def create_user(
     initialized: bool = True,
     suspended: bool = False,
     deleted: bool = False,
-    locale: str | None = None,
+    locale: Locale | None = None,
     legacy_id: str | None = None,
     first_name: str | None = 'John Joseph',
     last_name: str | None = 'Doe',
     date_of_birth=DEFAULT_DATE_OF_BIRTH,
     country: str | None = 'State of Mind',
-    zip_code: str | None = '31337',
+    postal_code: str | None = '31337',
     city: str | None = 'Atrocity',
     street: str | None = 'Elite Street 1337',
     phone_number: str | None = '555-CALL-ME-MAYBE',
@@ -141,17 +84,17 @@ def create_user(
     if not email_address:
         email_address = f'user{generate_token(6)}@users.test'
 
-    user, event = user_creation_service.create_user(
+    user, _ = user_creation_service.create_user(
         screen_name,
         email_address,
-        password,
+        secret(password),
         locale=locale,
         legacy_id=legacy_id,
         first_name=first_name,
         last_name=last_name,
         date_of_birth=date_of_birth,
         country=country,
-        zip_code=zip_code,
+        postal_code=postal_code,
         city=city,
         street=street,
         phone_number=phone_number,
@@ -182,7 +125,7 @@ def create_role_with_permissions_assigned(
 
 
 def create_party(
-    brand_id: BrandID,
+    brand: Brand,
     party_id: PartyID | None = None,
     title: str | None = None,
     *,
@@ -199,7 +142,7 @@ def create_party(
 
     return party_service.create_party(
         party_id,
-        brand_id,
+        brand,
         title,
         starts_at,
         ends_at,
@@ -243,7 +186,7 @@ def create_site(
 
 
 @contextmanager
-def http_client(app: Flask, *, user_id: UserID | None = None):
+def http_client(app: BycepsApp, *, user_id: UserID | None = None):
     """Provide an HTTP client.
 
     If a user ID is given, the client authenticates with the user's
@@ -258,7 +201,9 @@ def http_client(app: Flask, *, user_id: UserID | None = None):
 
 
 def _add_user_credentials_to_session(client, user_id: UserID) -> None:
-    session_token = authn_session_service.find_session_token_for_user(user_id)
+    session_token = authn_session_repository.find_session_token_for_user(
+        user_id
+    )
     if session_token is None:
         raise Exception(f'Could not find session token for user ID "{user_id}"')
 
@@ -269,4 +214,4 @@ def _add_user_credentials_to_session(client, user_id: UserID) -> None:
 
 def log_in_user(user_id: UserID) -> None:
     """Authenticate the user to create a session."""
-    authn_session_service.get_session_token(user_id)
+    authn_session_repository.get_session_token(user_id)

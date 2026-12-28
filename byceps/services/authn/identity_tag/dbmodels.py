@@ -2,19 +2,19 @@
 byceps.services.authn.identity_tag.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2022-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText, Uuid
 
 from byceps.database import db
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 
 class DbUserIdentityTag(db.Model):
@@ -33,14 +33,12 @@ class DbUserIdentityTag(db.Model):
 
     __tablename__ = 'authn_identity_tags'
 
-    id: Mapped[UUID] = mapped_column(db.Uuid, primary_key=True)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     created_at: Mapped[datetime]
-    creator_id: Mapped[UserID] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id')
-    )
-    identifier: Mapped[str] = mapped_column(db.UnicodeText, unique=True)
-    user_id: Mapped[UserID] = mapped_column(db.Uuid, db.ForeignKey('users.id'))
-    note: Mapped[str | None] = mapped_column(db.UnicodeText)
+    creator_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    identifier: Mapped[str] = mapped_column(UnicodeText, unique=True)
+    user_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    note: Mapped[str | None] = mapped_column(UnicodeText)
     suspended: Mapped[bool]
 
     def __init__(

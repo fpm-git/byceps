@@ -2,22 +2,31 @@
 byceps.services.tourney.dbmodels.participant
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
+from typing import TYPE_CHECKING
+from uuid import UUID
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText, Uuid
+
+if TYPE_CHECKING:
+    hybrid_property = property
+else:
+    from sqlalchemy.ext.hybrid import hybrid_property
 
 from byceps.database import db
-from byceps.services.tourney.models import ParticipantID, TourneyID
-from byceps.services.user.dbmodels.user import DbUser
-from byceps.services.user.models.user import UserID
-from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid7
+from byceps.services.tourney.models import (
+    ParticipantID,
+    ParticipantMembershipStatus,
+    TourneyID,
+)
+from byceps.services.user.dbmodels import DbUser
+from byceps.services.user.models import UserID
 
 from .tourney import DbTourney
 
@@ -27,33 +36,61 @@ class DbParticipant(db.Model):
 
     __tablename__ = 'tourney_participants'
 
-    id: Mapped[ParticipantID] = mapped_column(
-        db.Uuid, default=generate_uuid7, primary_key=True
-    )
+    id: Mapped[ParticipantID] = mapped_column(Uuid, primary_key=True)
     tourney_id: Mapped[TourneyID] = mapped_column(
-        db.Uuid, db.ForeignKey('tourneys.id'), index=True
+        Uuid, ForeignKey('tourneys.id'), index=True
     )
-    tourney: Mapped[DbTourney] = relationship(DbTourney)
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
-    created_by_id: Mapped[UserID] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id')
-    )
-    created_by: Mapped[DbUser] = relationship(DbUser)
-    title: Mapped[str] = mapped_column(db.UnicodeText)
-    max_size: Mapped[int | None]
+    tourney: Mapped[DbTourney] = relationship()
+    created_at: Mapped[datetime]
+    name: Mapped[str] = mapped_column(UnicodeText)
+    manager_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    manager: Mapped[DbUser] = relationship()
 
     def __init__(
-        self, tourney_id: TourneyID, title: str, max_size: int
+        self,
+        participant_id: ParticipantID,
+        tourney_id: TourneyID,
+        created_at: datetime,
+        name: str,
+        manager_id: UserID,
     ) -> None:
+        self.id = participant_id
         self.tourney_id = tourney_id
-        self.title = title
-        self.max_size = max_size
+        self.created_at = created_at
+        self.name = name
+        self.manager_id = manager_id
 
-    def __repr__(self) -> str:
-        return (
-            ReprBuilder(self)
-            .add_with_lookup('tourney')
-            .add_with_lookup('title')
-            .add_with_lookup('max_size')
-            .build()
-        )
+
+class DbParticipantMembership(db.Model):
+    """A user who is a member of, or a membership candidate for, a
+    participant.
+    """
+
+    __tablename__ = 'tourney_participant_memberships'
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    participant_id: Mapped[ParticipantID] = mapped_column(
+        Uuid, ForeignKey('tourney_participants.id')
+    )
+    player_id: Mapped[UserID] = mapped_column(Uuid, ForeignKey('users.id'))
+    _status: Mapped[str] = mapped_column('status', UnicodeText)
+
+    def __init__(
+        self,
+        membership_id: UUID,
+        participant_id: ParticipantID,
+        player_id: UserID,
+        status: ParticipantMembershipStatus,
+    ) -> None:
+        self.id = membership_id
+        self.participant_id = participant_id
+        self.player_id = player_id
+        self.status = status
+
+    @hybrid_property
+    def status(self) -> ParticipantMembershipStatus:
+        return ParticipantMembershipStatus[self._status]
+
+    @status.setter
+    def status(self, status: ParticipantMembershipStatus) -> None:
+        self._status = status.name

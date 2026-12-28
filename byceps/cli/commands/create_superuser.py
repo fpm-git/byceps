@@ -4,12 +4,13 @@ byceps.cli.command.create_superuser
 
 Create a superuser with admin privileges.
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import click
 from flask.cli import with_appcontext
+from secret_type import secret
 
 from byceps.services.authz import authz_service
 from byceps.services.authz.models import RoleID
@@ -18,7 +19,8 @@ from byceps.services.user import (
     user_creation_service,
     user_email_address_service,
 )
-from byceps.services.user.models.user import User
+from byceps.services.user.models import Password, User
+from byceps.util.result import Err, Ok
 
 
 @click.command()
@@ -29,7 +31,7 @@ from byceps.services.user.models.user import User
 def create_superuser(screen_name, email_address, password) -> None:
     """Create a superuser with all roles assigned."""
     click.echo(f'Creating user "{screen_name}" ... ', nl=False)
-    user = _create_user(screen_name, email_address, password)
+    user = _create_user(screen_name, email_address, secret(password))
     click.secho('done.', fg='green')
 
     click.echo(f'Initializing user "{screen_name}" ... ', nl=False)
@@ -49,18 +51,19 @@ def create_superuser(screen_name, email_address, password) -> None:
     click.secho('done.', fg='green')
 
 
-def _create_user(screen_name: str, email_address: str, password: str) -> User:
-    creation_result = user_creation_service.create_user(
+def _create_user(
+    screen_name: str, email_address: str, password: Password
+) -> User:
+    match user_creation_service.create_user(
         screen_name,
         email_address,
         password,
         creation_method='superuser creation command',
-    )
-    if creation_result.is_err():
-        error_message = creation_result.unwrap_err()
-        raise click.UsageError(f'User creation failed: {error_message}')
-
-    user, event = creation_result.unwrap()
+    ):
+        case Ok((user, _)):
+            pass
+        case Err(error):
+            raise click.UsageError(f'User creation failed: {error}')
 
     return user
 

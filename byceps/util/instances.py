@@ -2,11 +2,11 @@
 byceps.util.instances
 ~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from typing_extensions import Self
+from typing import Self
 
 
 class ReprBuilder:

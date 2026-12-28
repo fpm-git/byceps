@@ -2,24 +2,22 @@
 byceps.services.orga_team.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import NewType
 from uuid import UUID
 
 from byceps.services.party.models import Party, PartyID
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.models import User, UserID
 
 
 OrgaTeamID = NewType('OrgaTeamID', UUID)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class OrgaTeam:
     id: OrgaTeamID
     party_id: PartyID
@@ -29,7 +27,7 @@ class OrgaTeam:
 MembershipID = NewType('MembershipID', UUID)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Membership:
     id: MembershipID
     orga_team_id: OrgaTeamID
@@ -37,26 +35,26 @@ class Membership:
     duties: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Member:
     membership: Membership
     user: User
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TeamAndDuties:
     team_title: str
     duties: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class OrgaActivity:
     user_id: UserID
     party: Party
     teams_and_duties: frozenset[TeamAndDuties]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PublicOrga:
     user: User
     full_name: str

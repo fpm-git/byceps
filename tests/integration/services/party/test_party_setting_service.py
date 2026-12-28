@@ -1,20 +1,20 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
 from byceps.services.party import party_setting_service
-from byceps.services.party.models import PartySetting
+from byceps.services.party.models import PartyID, PartySetting
 
 
-PARTY_ID = 'favorite-party'
+PARTY_ID = PartyID('favorite-party')
 
 
 @pytest.fixture(scope='module')
 def party(make_party, brand):
-    return make_party(brand.id, PARTY_ID, 'My favorite party!')
+    return make_party(brand, PARTY_ID, 'My favorite party!')
 
 
 def test_create(party):
@@ -122,9 +122,9 @@ def test_get_settings(party):
 
     all_settings_after_create = party_setting_service.get_settings(party_id)
     assert all_settings_after_create == {
-        PartySetting(party_id, 'name6a', 'value6a'),
-        PartySetting(party_id, 'name6b', 'value6b'),
-        PartySetting(party_id, 'name6c', 'value6c'),
+        PartySetting(party_id=party_id, name='name6a', value='value6a'),
+        PartySetting(party_id=party_id, name='name6b', value='value6b'),
+        PartySetting(party_id=party_id, name='name6c', value='value6c'),
     }
 
 

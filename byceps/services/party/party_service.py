@@ -2,11 +2,9 @@
 byceps.services.party.party_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Callable
 import dataclasses
@@ -17,7 +15,7 @@ from sqlalchemy import delete, select
 from byceps.database import db, paginate, Pagination
 from byceps.services.brand import brand_service
 from byceps.services.brand.dbmodels import DbBrand
-from byceps.services.brand.models import BrandID
+from byceps.services.brand.models import Brand, BrandID
 from byceps.services.party.models import PartyID
 
 from .dbmodels import DbParty, DbPartySetting
@@ -30,7 +28,7 @@ class UnknownPartyIdError(Exception):
 
 def create_party(
     party_id: PartyID,
-    brand_id: BrandID,
+    brand: Brand,
     title: str,
     starts_at: datetime,
     ends_at: datetime,
@@ -42,7 +40,7 @@ def create_party(
     """Create a party."""
     db_party = DbParty(
         party_id,
-        brand_id,
+        brand.id,
         title,
         starts_at,
         ends_at,
@@ -65,6 +63,7 @@ def update_party(
     max_ticket_quantity: int | None,
     ticket_management_enabled: bool,
     seat_management_enabled: bool,
+    hidden: bool,
     canceled: bool,
     archived: bool,
 ) -> Party:
@@ -80,6 +79,7 @@ def update_party(
     db_party.max_ticket_quantity = max_ticket_quantity
     db_party.ticket_management_enabled = ticket_management_enabled
     db_party.seat_management_enabled = seat_management_enabled
+    db_party.hidden = hidden
     db_party.canceled = canceled
     db_party.archived = archived
 
@@ -99,18 +99,21 @@ def delete_party(party_id: PartyID) -> None:
 
 def count_parties() -> int:
     """Return the number of parties (of all brands)."""
-    return db.session.scalar(select(db.func.count(DbParty.id)))
+    return db.session.scalar(select(db.func.count(DbParty.id))) or 0
 
 
 def count_parties_for_brand(brand_id: BrandID) -> int:
     """Return the number of parties for that brand."""
-    return db.session.scalar(
-        select(db.func.count(DbParty.id)).filter_by(brand_id=brand_id)
+    return (
+        db.session.scalar(
+            select(db.func.count(DbParty.id)).filter_by(brand_id=brand_id)
+        )
+        or 0
     )
 
 
 def find_party(party_id: PartyID) -> Party | None:
-    """Return the party with that id, or `None` if not found."""
+    """Return the party with that ID, or `None` if not found."""
     db_party = db.session.get(DbParty, party_id)
 
     if db_party is None:
@@ -120,7 +123,7 @@ def find_party(party_id: PartyID) -> Party | None:
 
 
 def get_party(party_id: PartyID) -> Party:
-    """Return the party with that id, or `None` if not found."""
+    """Return the party with that ID."""
     party = find_party(party_id)
 
     if party is None:
@@ -251,6 +254,7 @@ def _db_entity_to_party(db_party: DbParty) -> Party:
         max_ticket_quantity=db_party.max_ticket_quantity,
         ticket_management_enabled=db_party.ticket_management_enabled,
         seat_management_enabled=db_party.seat_management_enabled,
+        hidden=db_party.hidden,
         canceled=db_party.canceled,
         archived=db_party.archived,
     )
@@ -260,10 +264,14 @@ def _db_entity_to_party_with_brand(party_entity: DbParty) -> PartyWithBrand:
     party = _db_entity_to_party(party_entity)
     brand = brand_service._db_entity_to_brand(party_entity.brand)
 
-    party_tuple = dataclasses.astuple(party)
-    brand_tuple = (brand,)
+    return to_party_with_brand(party, brand)
 
-    return PartyWithBrand(*(party_tuple + brand_tuple))
+
+def to_party_with_brand(party: Party, brand: Brand) -> PartyWithBrand:
+    d = dataclasses.asdict(party)
+    d['brand'] = brand
+
+    return PartyWithBrand(**d)
 
 
 def get_party_days(party: Party) -> list[date]:

@@ -2,16 +2,15 @@
 byceps.services.ticketing.ticket_category_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import delete, select
 
 from byceps.database import db
 from byceps.services.party.models import PartyID
+from byceps.util.uuid import generate_uuid4
 
 from .dbmodels.category import DbTicketCategory
 from .dbmodels.ticket import DbTicket
@@ -20,7 +19,9 @@ from .models.ticket import TicketCategory, TicketCategoryID
 
 def create_category(party_id: PartyID, title: str) -> TicketCategory:
     """Create a category."""
-    db_category = DbTicketCategory(party_id, title)
+    category_id = TicketCategoryID(generate_uuid4())
+
+    db_category = DbTicketCategory(category_id, party_id, title)
 
     db.session.add(db_category)
     db.session.commit()
@@ -52,8 +53,13 @@ def delete_category(category_id: TicketCategoryID) -> None:
 
 def count_categories_for_party(party_id: PartyID) -> int:
     """Return the number of categories for that party."""
-    return db.session.scalar(
-        select(db.func.count(DbTicketCategory.id)).filter_by(party_id=party_id)
+    return (
+        db.session.scalar(
+            select(db.func.count(DbTicketCategory.id)).filter_by(
+                party_id=party_id
+            )
+        )
+        or 0
     )
 
 

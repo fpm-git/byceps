@@ -1,16 +1,13 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
-from byceps.events.user import UserEmailAddressChangedEvent
-from byceps.services.user import (
-    user_command_service,
-    user_log_service,
-    user_service,
-)
+from byceps.services.user import user_command_service, user_service
+from byceps.services.user.events import UserEmailAddressChangedEvent
+from byceps.services.user.log import user_log_service
 
 
 @pytest.fixture(scope='module')
@@ -45,10 +42,11 @@ def test_change_email_address_with_reason(admin_app, make_user, admin_user):
     # -------------------------------- #
 
     assert isinstance(event, UserEmailAddressChangedEvent)
-    assert event.initiator_id == admin_user.id
-    assert event.initiator_screen_name == admin_user.screen_name
-    assert event.user_id == user.id
-    assert event.user_screen_name == user.screen_name
+    assert event.initiator is not None
+    assert event.initiator.id == admin_user.id
+    assert event.initiator.screen_name == admin_user.screen_name
+    assert event.user.id == user.id
+    assert event.user.screen_name == user.screen_name
 
     user_after = user_service.get_db_user(user.id)
     assert user_after.email_address == new_email_address
@@ -62,7 +60,6 @@ def test_change_email_address_with_reason(admin_app, make_user, admin_user):
     assert user_enabled_log_entry.data == {
         'old_email_address': old_email_address,
         'new_email_address': new_email_address,
-        'initiator_id': str(admin_user.id),
         'reason': reason,
     }
 
@@ -94,5 +91,4 @@ def test_change_email_address_without_reason(admin_app, make_user, admin_user):
     assert user_enabled_log_entry.data == {
         'old_email_address': old_email_address,
         'new_email_address': new_email_address,
-        'initiator_id': str(admin_user.id),
     }

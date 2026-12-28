@@ -1,41 +1,43 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from decimal import Decimal
 from unittest.mock import patch
 
-from flask import Flask
 from moneyed import Money
 import pytest
 
-from byceps.events.shop import ShopOrderPlacedEvent
-from byceps.services.shop.article import article_service
-from byceps.services.shop.article.models import (
-    Article,
-    ArticleID,
-    ArticleNumber,
-)
+from byceps.byceps_app import BycepsApp
 from byceps.services.shop.order import order_service
+from byceps.services.shop.order.events import ShopOrderPlacedEvent
 from byceps.services.shop.order.models.number import OrderNumber
 from byceps.services.shop.order.models.order import LineItem, Order
+from byceps.services.shop.product import product_service
+from byceps.services.shop.product.models import (
+    Product,
+    ProductID,
+    ProductNumber,
+)
 from byceps.services.shop.shop.models import Shop
 from byceps.services.shop.storefront.models import Storefront
 from byceps.services.site.models import Site, SiteID
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.models import User, UserID
 
 from tests.helpers import create_site, http_client, log_in_user
 from tests.helpers.shop import create_shop_snippet
 
 
+SERVER_NAME = 'site-for-orders.acmecon.test'
+
+BASE_URL = f'http://{SERVER_NAME}'
+
 COMMON_FORM_DATA: dict[str, str] = {
     'first_name': 'Hiro',
     'last_name': 'Protagonist',
     'country': 'State of Mind',
-    'zip_code': '31337',
+    'postal_code': '31337',
     'city': 'Atrocity',
     'street': 'L33t Street 101',
 }
@@ -44,7 +46,7 @@ COMMON_FORM_DATA: dict[str, str] = {
 @pytest.fixture(scope='module')
 def shop(make_brand, make_shop, admin_user: User):
     brand = make_brand()
-    shop = make_shop(brand.id)
+    shop = make_shop(brand)
     create_shop_snippet(
         shop.id,
         admin_user,
@@ -79,43 +81,43 @@ def site(make_brand, storefront: Storefront):
 
 @pytest.fixture(scope='module')
 def site_app(site: Site, make_site_app):
-    app = make_site_app(site.id)
+    app = make_site_app(SERVER_NAME, site.id)
     with app.app_context():
         yield app
 
 
 @pytest.fixture()
-def article(make_article, admin_app: Flask, shop: Shop) -> Article:
-    return make_article(shop.id, total_quantity=5)
+def product(make_product, admin_app: BycepsApp, shop: Shop) -> Product:
+    return make_product(shop.id, total_quantity=5)
 
 
-@patch('byceps.signals.shop.order_placed.send')
-@patch('byceps.blueprints.site.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_placed.send')
+@patch('byceps.services.shop.order.blueprints.site.service.order_email_service')
 def test_order(
     order_email_service_mock,
     order_placed_mock,
-    site_app: Flask,
+    site_app: BycepsApp,
     site: Site,
     admin_user: User,
     make_user,
-    article: Article,
+    product: Product,
 ):
-    assert get_article_quantity(article.id) == 5
+    assert get_product_quantity(product.id) == 5
 
     orderer_user = make_user()
     log_in_user(orderer_user.id)
 
-    url = '/shop/order'
-    article_quantity_key = f'article_{article.id}'
+    url = f'{BASE_URL}/shop/order'
+    product_quantity_key = f'product_{product.id}'
     form_data: dict[str, int | str] = {
         **COMMON_FORM_DATA,
         'company': 'ACME Corp.',
-        article_quantity_key: 3,
+        product_quantity_key: 3,
     }
     with http_client(site_app, user_id=orderer_user.id) as client:
         response = client.post(url, data=form_data)
 
-    assert get_article_quantity(article.id) == 2
+    assert get_product_quantity(product.id) == 2
 
     order = get_single_order_by(orderer_user.id)
     assert_order(order, OrderNumber('ORDR-23-B00005'), 1)
@@ -123,10 +125,10 @@ def test_order(
     first_line_item = order.line_items[0]
     assert_line_item(
         first_line_item,
-        article.id,
-        article.item_number,
-        article.price,
-        article.tax_rate,
+        product.id,
+        product.item_number,
+        product.price,
+        product.tax_rate,
         3,
     )
 
@@ -136,12 +138,10 @@ def test_order(
 
     event = ShopOrderPlacedEvent(
         occurred_at=order.created_at,
-        initiator_id=orderer_user.id,
-        initiator_screen_name=orderer_user.screen_name,
+        initiator=orderer_user,
         order_id=order.id,
         order_number=order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
     )
     order_placed_mock.assert_called_once_with(None, event=event)
 
@@ -151,35 +151,35 @@ def test_order(
 
     with http_client(site_app, user_id=orderer_user.id) as client:
         assert_order_detail_page_works(
-            client, order_detail_page_url, order.order_number
+            client, BASE_URL + order_detail_page_url, order.order_number
         )
 
 
-@patch('byceps.signals.shop.order_placed.send')
-@patch('byceps.blueprints.site.shop.order.views.order_email_service')
+@patch('byceps.services.shop.order.signals.order_placed.send')
+@patch('byceps.services.shop.order.blueprints.site.service.order_email_service')
 def test_order_single(
     order_email_service_mock,
     order_placed_mock,
-    site_app: Flask,
+    site_app: BycepsApp,
     site: Site,
     admin_user: User,
     make_user,
-    article: Article,
+    product: Product,
 ):
-    assert get_article_quantity(article.id) == 5
+    assert get_product_quantity(product.id) == 5
 
     orderer_user = make_user()
     log_in_user(orderer_user.id)
 
-    url = f'/shop/order_single/{article.id!s}'
+    url = f'{BASE_URL}/shop/order_single/{product.id!s}'
     form_data: dict[str, int | str] = {
         **COMMON_FORM_DATA,
-        'quantity': 1,  # TODO: Test with `3` if limitation is removed.
+        'quantity': 1,  # Overridden with fixed quantity 1 anyway.
     }
     with http_client(site_app, user_id=orderer_user.id) as client:
         response = client.post(url, data=form_data)
 
-    assert get_article_quantity(article.id) == 4
+    assert get_product_quantity(product.id) == 4
 
     order = get_single_order_by(orderer_user.id)
     assert_order(order, OrderNumber('ORDR-23-B00006'), 1)
@@ -187,10 +187,10 @@ def test_order_single(
     first_line_item = order.line_items[0]
     assert_line_item(
         first_line_item,
-        article.id,
-        article.item_number,
-        article.price,
-        article.tax_rate,
+        product.id,
+        product.item_number,
+        product.price,
+        product.tax_rate,
         1,
     )
 
@@ -200,12 +200,10 @@ def test_order_single(
 
     event = ShopOrderPlacedEvent(
         occurred_at=order.created_at,
-        initiator_id=orderer_user.id,
-        initiator_screen_name=orderer_user.screen_name,
+        initiator=orderer_user,
         order_id=order.id,
         order_number=order.order_number,
-        orderer_id=orderer_user.id,
-        orderer_screen_name=orderer_user.screen_name,
+        orderer=orderer_user,
     )
     order_placed_mock.assert_called_once_with(None, event=event)
 
@@ -215,16 +213,16 @@ def test_order_single(
 
     with http_client(site_app, user_id=orderer_user.id) as client:
         assert_order_detail_page_works(
-            client, order_detail_page_url, order.order_number
+            client, BASE_URL + order_detail_page_url, order.order_number
         )
 
 
 # helpers
 
 
-def get_article_quantity(article_id: ArticleID) -> int:
-    article = article_service.get_article(article_id)
-    return article.quantity
+def get_product_quantity(product_id: ProductID) -> int:
+    product = product_service.get_product(product_id)
+    return product.quantity
 
 
 def get_single_order_by(user_id: UserID) -> Order:
@@ -247,14 +245,14 @@ def assert_order(
 
 def assert_line_item(
     line_item: LineItem,
-    article_id: ArticleID,
-    article_number: ArticleNumber,
+    product_id: ProductID,
+    product_number: ProductNumber,
     unit_price: Money,
     tax_rate: Decimal,
     quantity: int,
 ) -> None:
-    assert line_item.article_id == article_id
-    assert line_item.article_number == article_number
+    assert line_item.product_id == product_id
+    assert line_item.product_number == product_number
     assert line_item.unit_price == unit_price
     assert line_item.tax_rate == tax_rate
     assert line_item.quantity == quantity

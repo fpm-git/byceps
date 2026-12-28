@@ -1,23 +1,22 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from moneyed import EUR
 import pytest
 
-from byceps.services.shop.cart.models import Cart
-from byceps.services.shop.order import order_checkout_service, order_service
-from byceps.services.shop.order.models.order import Order, Orderer, OrderID
+from byceps.services.shop.order import order_service
+from byceps.services.shop.order.models.order import Orderer, OrderID
 from byceps.services.shop.shop.models import Shop
 from byceps.services.shop.storefront.models import Storefront, StorefrontID
+
+from tests.helpers.shop import place_order
 
 
 @pytest.fixture()
 def shop(make_brand, make_shop) -> Shop:
     brand = make_brand()
-
-    return make_shop(brand.id)
+    return make_shop(brand)
 
 
 @pytest.fixture()
@@ -55,17 +54,26 @@ def orderer2(make_user, make_orderer) -> Orderer:
 
 
 def test_get_orders_placed_by_user(
+    make_product,
     admin_app,
+    shop: Shop,
     storefront1: Storefront,
     storefront2: Storefront,
     orderer1: Orderer,
     orderer2: Orderer,
 ):
-    order1 = place_order(storefront1, orderer1)
-    order2 = place_order(storefront1, orderer2)  # different user
-    order3 = place_order(storefront1, orderer1)
-    order4 = place_order(storefront1, orderer1)
-    order5 = place_order(storefront2, orderer1)  # different storefront
+    product = make_product(storefront1.shop_id)
+    products_with_quantity = [(product, 1)]
+
+    order1 = place_order(shop, storefront1, orderer1, products_with_quantity)
+    order2 = place_order(
+        shop, storefront1, orderer2, products_with_quantity
+    )  # different user
+    order3 = place_order(shop, storefront1, orderer1, products_with_quantity)
+    order4 = place_order(shop, storefront1, orderer1, products_with_quantity)
+    order5 = place_order(
+        shop, storefront2, orderer1, products_with_quantity
+    )  # different storefront
 
     assert get_order_ids_by_user(orderer1, storefront1.id) == {
         order4.id,
@@ -77,16 +85,6 @@ def test_get_orders_placed_by_user(
 
 
 # helpers
-
-
-def place_order(storefront: Storefront, orderer: Orderer) -> Order:
-    cart = Cart(EUR)
-
-    order, _ = order_checkout_service.place_order(
-        storefront, orderer, cart
-    ).unwrap()
-
-    return order
 
 
 def get_order_ids_by_user(

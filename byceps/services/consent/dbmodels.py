@@ -2,22 +2,20 @@
 byceps.services.consent.dbmodels
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.schema import ForeignKey
+from sqlalchemy.types import UnicodeText, Uuid
 
 from byceps.database import db
 from byceps.services.brand.models import BrandID
-from byceps.services.user.dbmodels.user import DbUser
-from byceps.services.user.models.user import UserID
-from byceps.util.instances import ReprBuilder
-from byceps.util.uuid import generate_uuid4
+from byceps.services.user.dbmodels import DbUser
+from byceps.services.user.models import UserID
 
 from .models import ConsentSubjectID
 
@@ -27,34 +25,25 @@ class DbConsentSubject(db.Model):
 
     __tablename__ = 'consent_subjects'
 
-    id: Mapped[ConsentSubjectID] = mapped_column(
-        db.Uuid, default=generate_uuid4, primary_key=True
-    )
-    name: Mapped[str] = mapped_column(db.UnicodeText, unique=True)
-    title: Mapped[str] = mapped_column(db.UnicodeText, unique=True)
-    checkbox_label: Mapped[str] = mapped_column(db.UnicodeText)
-    checkbox_link_target: Mapped[str | None] = mapped_column(db.UnicodeText)
+    id: Mapped[ConsentSubjectID] = mapped_column(Uuid, primary_key=True)
+    name: Mapped[str] = mapped_column(UnicodeText, unique=True)
+    title: Mapped[str] = mapped_column(UnicodeText, unique=True)
+    checkbox_label: Mapped[str] = mapped_column(UnicodeText)
+    checkbox_link_target: Mapped[str | None] = mapped_column(UnicodeText)
 
     def __init__(
         self,
+        subject_id: ConsentSubjectID,
         name: str,
         title: str,
         checkbox_label: str,
         checkbox_link_target: str | None,
     ) -> None:
+        self.id = subject_id
         self.name = name
         self.title = title
         self.checkbox_label = checkbox_label
         self.checkbox_link_target = checkbox_link_target
-
-    def __repr__(self) -> str:
-        return (
-            ReprBuilder(self)
-            .add_with_lookup('id')
-            .add_with_lookup('name')
-            .add_with_lookup('title')
-            .build()
-        )
 
 
 class DbConsentBrandRequirement(db.Model):
@@ -63,10 +52,10 @@ class DbConsentBrandRequirement(db.Model):
     __tablename__ = 'consent_brand_requirements'
 
     brand_id: Mapped[BrandID] = mapped_column(
-        db.UnicodeText, db.ForeignKey('brands.id'), primary_key=True
+        UnicodeText, ForeignKey('brands.id'), primary_key=True
     )
     subject_id: Mapped[ConsentSubjectID] = mapped_column(
-        db.Uuid, db.ForeignKey('consent_subjects.id'), primary_key=True
+        Uuid, ForeignKey('consent_subjects.id'), primary_key=True
     )
 
     def __init__(self, brand_id: BrandID, subject_id: ConsentSubjectID) -> None:
@@ -80,13 +69,13 @@ class DbConsent(db.Model):
     __tablename__ = 'consents'
 
     user_id: Mapped[UserID] = mapped_column(
-        db.Uuid, db.ForeignKey('users.id'), primary_key=True
+        Uuid, ForeignKey('users.id'), primary_key=True
     )
-    user: Mapped[DbUser] = relationship(DbUser)
+    user: Mapped[DbUser] = relationship()
     subject_id: Mapped[ConsentSubjectID] = mapped_column(
-        db.Uuid, db.ForeignKey('consent_subjects.id'), primary_key=True
+        Uuid, ForeignKey('consent_subjects.id'), primary_key=True
     )
-    subject: Mapped[DbConsentSubject] = relationship(DbConsentSubject)
+    subject: Mapped[DbConsentSubject] = relationship()
     expressed_at: Mapped[datetime]
 
     def __init__(

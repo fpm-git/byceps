@@ -2,28 +2,32 @@
 byceps.services.ticketing.ticket_user_checkin_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from sqlalchemy import select
 
 from byceps.database import db
-from byceps.events.ticketing import TicketCheckedInEvent
 from byceps.services.party.models import PartyID
 from byceps.services.ticketing.dbmodels.checkin import DbTicketCheckIn
 from byceps.services.user import user_service
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util.result import Err, Ok, Result
+from byceps.util.uuid import generate_uuid7
 
-from . import ticket_domain_service, ticket_log_service, ticket_service
+from . import ticket_domain_service, ticket_service
 from .dbmodels.ticket import DbTicket
-from .errors import TicketingError, UserIdUnknownError
-from .models.checkin import TicketCheckIn, TicketForCheckIn
-from .models.log import TicketLogEntry
-from .models.ticket import TicketID
+from .errors import (
+    InitiatorNotSpecifiedError,
+    TicketingError,
+    UserIdUnknownError,
+)
+from .events import TicketCheckedInEvent
+from .log import ticket_log_domain_service, ticket_log_service
+from .log.models import TicketLogEntry
+from .models.checkin import PotentialTicketForCheckIn, TicketCheckIn
+from .models.ticket import TicketCode, TicketID
 
 
 def check_in_user(
@@ -40,10 +44,10 @@ def check_in_user(
         if used_by is None:
             return Err(UserIdUnknownError(f"Unknown user ID '{used_by_id}'"))
 
-    ticket_for_check_in = TicketForCheckIn(
+    potential_ticket_for_check_in = PotentialTicketForCheckIn(
         id=db_ticket.id,
         party_id=db_ticket.party_id,
-        code=db_ticket.code,
+        code=TicketCode(db_ticket.code),
         occupied_seat_id=db_ticket.occupied_seat_id,
         used_by=used_by,
         revoked=db_ticket.revoked,
@@ -51,7 +55,7 @@ def check_in_user(
     )
 
     check_in_result = ticket_domain_service.check_in_user(
-        party_id, ticket_for_check_in, initiator
+        party_id, potential_ticket_for_check_in, initiator
     )
 
     if check_in_result.is_err():
@@ -59,9 +63,11 @@ def check_in_user(
 
     check_in, event, log_entry = check_in_result.unwrap()
 
-    _persist_check_in(db_ticket, check_in, event, log_entry)
-
-    return Ok(event)
+    match _persist_check_in(db_ticket, check_in, event, log_entry):
+        case Ok(_):
+            return Ok(event)
+        case Err(e):
+            return Err(e)
 
 
 def _persist_check_in(
@@ -69,11 +75,22 @@ def _persist_check_in(
     check_in: TicketCheckIn,
     event: TicketCheckedInEvent,
     log_entry: TicketLogEntry,
-) -> None:
+) -> Result[None, InitiatorNotSpecifiedError]:
     db_ticket.user_checked_in = True
 
+    check_in_id = generate_uuid7()
+
+    if not event.initiator:
+        return Err(
+            InitiatorNotSpecifiedError(
+                'No initiator specified in check-in event.'
+            )
+        )
+
+    initiator_id = event.initiator.id
+
     db_check_in = DbTicketCheckIn(
-        event.occurred_at, event.ticket_id, event.initiator_id
+        check_in_id, event.occurred_at, event.ticket_id, initiator_id
     )
     db.session.add(db_check_in)
 
@@ -81,6 +98,8 @@ def _persist_check_in(
     db.session.add(db_log_entry)
 
     db.session.commit()
+
+    return Ok(None)
 
 
 def revert_user_check_in(ticket_id: TicketID, initiator: User) -> None:
@@ -92,14 +111,10 @@ def revert_user_check_in(ticket_id: TicketID, initiator: User) -> None:
 
     db_ticket.user_checked_in = False
 
-    db_log_entry = ticket_log_service.build_db_entry(
-        'user-check-in-reverted',
-        db_ticket.id,
-        {
-            'checked_in_user_id': str(db_ticket.used_by_id),
-            'initiator_id': str(initiator.id),
-        },
+    log_entry = ticket_log_domain_service.build_user_check_in_reverted_entry(
+        db_ticket.id, db_ticket.used_by_id, initiator
     )
+    db_log_entry = ticket_log_service.to_db_entry(log_entry)
     db.session.add(db_log_entry)
 
     db.session.commit()

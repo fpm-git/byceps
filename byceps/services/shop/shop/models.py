@@ -2,7 +2,7 @@
 byceps.services.shop.shop.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -17,7 +17,7 @@ from byceps.services.brand.models import BrandID
 ShopID = NewType('ShopID', str)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Shop:
     id: ShopID
     brand_id: BrandID

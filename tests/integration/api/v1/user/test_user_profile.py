@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -16,7 +16,7 @@ def test_with_existent_user(api_client, user):
     response_data = response.json
     assert response_data['id'] == str(user.id)
     assert response_data['screen_name'] == 'User'
-    assert response_data['avatar_url'] is None
+    assert response_data['avatar_url'] == '/static/user_avatar_fallback.svg'
 
 
 def test_with_not_uninitialized_user(api_client, uninitialized_user):
@@ -64,4 +64,4 @@ def test_with_nonexistent_user(api_client):
 
 
 def send_request(api_client, user_id):
-    return api_client.get(f'/v1/users/{user_id}/profile')
+    return api_client.get(f'http://api.acmecon.test/v1/users/{user_id}/profile')

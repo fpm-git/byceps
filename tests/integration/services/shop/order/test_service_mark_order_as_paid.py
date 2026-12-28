@@ -1,18 +1,21 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 import pytest
 
 from byceps.services.shop.order import (
-    order_checkout_service,
-    order_log_service,
+    order_command_service,
     order_payment_service,
     order_service,
 )
-from byceps.services.shop.order.models.order import PaymentState
+from byceps.services.shop.order.events import ShopOrderPaidEvent
+from byceps.services.shop.order.log import order_log_service
+from byceps.services.shop.order.models.order import PaidOrder, PaymentState
 from byceps.util.iterables import find
+
+from tests.helpers.shop import place_order
 
 
 @pytest.fixture(scope='module')
@@ -22,11 +25,10 @@ def orderer(make_user, make_orderer):
 
 
 @pytest.fixture()
-def order(admin_app, storefront, orderer, empty_cart):
-    order, _ = order_checkout_service.place_order(
-        storefront, orderer, empty_cart
-    ).unwrap()
-    return order
+def order(make_product, admin_app, shop, storefront, orderer):
+    product = make_product(storefront.shop_id)
+    products_with_quantity = [(product, 1)]
+    return place_order(shop, storefront, orderer, products_with_quantity)
 
 
 def test_mark_order_as_paid(order, admin_user):
@@ -39,7 +41,21 @@ def test_mark_order_as_paid(order, admin_user):
     payments_before = order_payment_service.get_payments_for_order(order.id)
     assert not payments_before
 
-    order_service.mark_order_as_paid(order.id, 'cash', admin_user).unwrap()
+    paid_order, paid_event = order_command_service.mark_order_as_paid(
+        order.id, 'cash', admin_user
+    ).unwrap()
+
+    assert isinstance(paid_order, PaidOrder)
+    assert paid_order.id == order.id
+    assert paid_order.paid_at is not None
+
+    assert isinstance(paid_event, ShopOrderPaidEvent)
+    assert paid_event.initiator is not None
+    assert paid_event.initiator.id == admin_user.id
+    assert paid_event.order_id == order.id
+    assert paid_event.order_number == order.order_number
+    assert paid_event.orderer.id == order.placed_by.id
+    assert paid_event.payment_method == 'cash'
 
     order_after = order_service.get_order(order.id)
     assert order_after.payment_method == 'cash'
@@ -67,7 +83,7 @@ def test_additional_payment_data(order, admin_user):
         'external_payment_id': '555-gimme-da-moneys',
     }
 
-    order_service.mark_order_as_paid(
+    order_command_service.mark_order_as_paid(
         order.id,
         'cash',
         admin_user,
@@ -76,6 +92,7 @@ def test_additional_payment_data(order, admin_user):
 
     log_entries = order_log_service.get_entries_for_order(order.id)
     paid_log_entry = find(log_entries, lambda e: e.event_type == 'order-paid')
+    assert paid_log_entry is not None
 
     # Internal properties must not be overridden by additional log entry
     # data passed to the service.

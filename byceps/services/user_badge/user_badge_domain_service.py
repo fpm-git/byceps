@@ -2,36 +2,52 @@
 byceps.services.user_badge.user_badge_domain_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 from uuid import UUID
 
-from byceps.events.user_badge import UserBadgeAwardedEvent
-from byceps.services.user.models.log import UserLogEntry
-from byceps.services.user.models.user import User
+from byceps.services.user.log import user_log_domain_service
+from byceps.services.user.log.models import UserLogEntry
+from byceps.services.user.models import User
+from byceps.util.result import Err, Ok, Result
 from byceps.util.uuid import generate_uuid7
 
+from .errors import BadgeAwardingFailedError
+from .events import UserBadgeAwardedEvent
 from .models import Badge, BadgeAwarding
 
 
 def award_badge(
     badge: Badge, awardee: User, *, initiator: User | None = None
-) -> tuple[BadgeAwarding, UserBadgeAwardedEvent, UserLogEntry]:
+) -> Result[
+    tuple[BadgeAwarding, UserBadgeAwardedEvent, UserLogEntry],
+    BadgeAwardingFailedError,
+]:
+    if not awardee.initialized:
+        return Err(
+            BadgeAwardingFailedError(
+                f'User account {awardee.id} is not initialized.'
+            )
+        )
+
+    if awardee.deleted:
+        return Err(
+            BadgeAwardingFailedError(
+                f'User account {awardee.id} has been deleted.'
+            )
+        )
+
     awarding_id = generate_uuid7()
     occurred_at = datetime.utcnow()
 
     awarding = _build_awarding(awarding_id, badge, awardee, occurred_at)
     event = _build_awarding_event(occurred_at, badge, awardee, initiator)
-    log_entry = _build_awarding_log_entry(
-        occurred_at, badge, awardee, initiator
-    )
+    log_entry = _build_awarding_log_entry(event)
 
-    return awarding, event, log_entry
+    return Ok((awarding, event, log_entry))
 
 
 def _build_awarding(
@@ -50,27 +66,20 @@ def _build_awarding_event(
 ) -> UserBadgeAwardedEvent:
     return UserBadgeAwardedEvent(
         occurred_at=occurred_at,
-        initiator_id=initiator.id if initiator else None,
-        initiator_screen_name=initiator.screen_name if initiator else None,
+        initiator=initiator,
         badge_id=badge.id,
         badge_label=badge.label,
-        awardee_id=awardee.id,
-        awardee_screen_name=awardee.screen_name,
+        awardee=awardee,
     )
 
 
-def _build_awarding_log_entry(
-    occurred_at: datetime, badge: Badge, awardee: User, initiator: User | None
-) -> UserLogEntry:
-    data = {'badge_id': str(badge.id)}
-    if initiator:
-        data['initiator_id'] = str(initiator.id)
+def _build_awarding_log_entry(event: UserBadgeAwardedEvent) -> UserLogEntry:
+    data = {'badge_id': str(event.badge_id)}
 
-    return UserLogEntry(
-        id=generate_uuid7(),
-        occurred_at=occurred_at,
-        event_type='user-badge-awarded',
-        user_id=awardee.id,
-        initiator_id=initiator.id if initiator else None,
-        data=data,
+    return user_log_domain_service.build_entry(
+        'user-badge-awarded',
+        event.awardee,
+        data,
+        occurred_at=event.occurred_at,
+        initiator=event.initiator,
     )

@@ -4,7 +4,13 @@ __pycache__
 /.eggs
 
 # virtual environment
-/venv
+/.venv
+
+# autoenv
+.autoenv
+.autoenv.leave
+.env
+.env.leave
 
 # test-related
 /.coverage
@@ -22,9 +28,10 @@ __pycache__
 /docs/_build
 
 # custom configurations
-/config/*
-!/config/development-example.toml
-!/config/production-example.toml
-!/config/testing.toml
+/config/*.toml
+/docker/byceps/*.toml
+
+# l10n
+messages.pot
 
 secret_key.txt

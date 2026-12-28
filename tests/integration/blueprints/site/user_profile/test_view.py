@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -43,7 +43,7 @@ def test_view_profile_of_unknown_user(site_app, site):
 
 
 def request_profile(app, user_id):
-    url = f'/users/{user_id}'
+    url = f'http://www.acmecon.test/users/{user_id}'
 
     with http_client(app) as client:
         return client.get(url)

@@ -2,11 +2,9 @@
 byceps.services.board.models
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,7 +12,7 @@ from typing import NewType
 from uuid import UUID
 
 from byceps.services.brand.models import BrandID
-from byceps.services.user.models.user import User, UserID
+from byceps.services.user.models import User, UserID
 
 
 BoardID = NewType('BoardID', str)
@@ -29,33 +27,37 @@ PostingID = NewType('PostingID', UUID)
 TopicID = NewType('TopicID', UUID)
 
 
-@dataclass(frozen=True)
+ReactionKind = NewType('ReactionKind', str)
+
+
+@dataclass(frozen=True, kw_only=True)
 class Board:
     id: BoardID
     brand_id: BrandID
     access_restricted: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BoardCategory:
     id: BoardCategoryID
     board_id: BoardID
     position: int
     slug: str
     title: str
-    description: str
+    description: str | None
     topic_count: int
     posting_count: int
     hidden: bool
 
 
-@dataclass(frozen=True)
-class BoardCategoryWithLastUpdate(BoardCategory):
-    last_posting_updated_at: datetime
-    last_posting_updated_by: User
+@dataclass(frozen=True, kw_only=True)
+class BoardCategorySummary(BoardCategory):
+    last_posting_updated_at: datetime | None
+    last_posting_updated_by: User | None
+    contains_unseen_postings: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Topic:
     id: TopicID
     category_id: BoardCategoryID
@@ -63,8 +65,8 @@ class Topic:
     creator: User
     title: str
     posting_count: int
-    last_updated_at: datetime | None
-    last_updated_by: User | None
+    last_updated_at: datetime
+    last_updated_by: User
     hidden: bool
     hidden_at: datetime | None
     hidden_by: User | None
@@ -79,16 +81,39 @@ class Topic:
     muted: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
+class BoardTopicCategory:
+    slug: str
+    title: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class BoardTopicSummary:
+    id: TopicID
+    category: BoardTopicCategory
+    creator: User
+    title: str
+    reply_count: int
+    last_updated_at: datetime
+    last_updated_by: User
+    hidden: bool
+    locked: bool
+    pinned: bool
+    posting_limited_to_moderators: bool
+    muted: bool
+    contains_unseen_postings: bool
+
+
+@dataclass(frozen=True, kw_only=True)
 class PostingReaction:
     id: UUID
     created_at: datetime
     posting_id: PostingID
     user_id: UserID
-    kind: str
+    kind: ReactionKind
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PostingReactionUser:
     id: UserID
     screen_name: str | None

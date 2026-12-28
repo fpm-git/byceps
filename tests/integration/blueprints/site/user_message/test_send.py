@@ -1,10 +1,11 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from unittest.mock import patch
 
+from babel import Locale
 import pytest
 
 from tests.helpers import http_client, log_in_user
@@ -12,12 +13,14 @@ from tests.helpers import http_client, log_in_user
 
 @pytest.fixture(scope='module')
 def user_alice(make_user):
-    return make_user('Alice', email_address='alice@users.test', locale='de')
+    return make_user(
+        'Alice', email_address='alice@users.test', locale=Locale('de')
+    )
 
 
 @pytest.fixture(scope='module')
 def user_bob(make_user):
-    return make_user('Bob', email_address='bob@users.test', locale='en')
+    return make_user('Bob', email_address='bob@users.test', locale=Locale('en'))
 
 
 @patch('byceps.services.email.email_service.send')
@@ -168,8 +171,7 @@ def test_send_when_not_logged_in(site_app):
 
 
 def send_request(app, recipient_id, text, *, current_user_id=None):
-    url = f'/user_messages/to/{recipient_id}'
-
+    url = f'http://www.acmecon.test/user_messages/to/{recipient_id}'
     form_data = {'body': text}
 
     if current_user_id is not None:

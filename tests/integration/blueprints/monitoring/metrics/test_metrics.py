@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -8,22 +8,26 @@ import re
 import pytest
 
 
+SERVER_NAME = 'admin-for-metrics.acmecon.test'
+URL = f'http://{SERVER_NAME}/metrics/'
+
+
 # To be overridden by test parametrization
 @pytest.fixture()
-def config_overrides():
-    return {}
+def metrics_enabled():
+    return False
 
 
 @pytest.fixture()
-def client(admin_app, config_overrides, make_admin_app):
-    app = make_admin_app(**config_overrides)
+def client(metrics_enabled, make_admin_app):
+    app = make_admin_app(SERVER_NAME, metrics_enabled=metrics_enabled)
     with app.app_context():
         yield app.test_client()
 
 
-@pytest.mark.parametrize('config_overrides', [{'METRICS_ENABLED': True}])
+@pytest.mark.parametrize('metrics_enabled', [True])
 def test_metrics(client):
-    response = client.get('/metrics/')
+    response = client.get(URL)
 
     assert response.status_code == 200
     assert response.content_type == 'text/plain; version=0.0.4; charset=utf-8'
@@ -40,8 +44,8 @@ def test_metrics(client):
     assert regex.search(response.get_data(as_text=True)) is not None
 
 
-@pytest.mark.parametrize('config_overrides', [{'METRICS_ENABLED': False}])
+@pytest.mark.parametrize('metrics_enabled', [False])
 def test_disabled_metrics(client):
-    response = client.get('/metrics/')
+    response = client.get(URL)
 
     assert response.status_code == 404

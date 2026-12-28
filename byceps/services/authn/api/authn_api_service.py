@@ -2,11 +2,9 @@
 byceps.services.authn.api.authn_api_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from uuid import UUID
 
@@ -14,7 +12,7 @@ from sqlalchemy import delete, select
 
 from byceps.database import db
 from byceps.services.authz.models import PermissionID
-from byceps.services.user.models.user import UserID
+from byceps.services.user.models import UserID
 
 from . import authn_api_domain_service
 from .dbmodels import DbApiToken

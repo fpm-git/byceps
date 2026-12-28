@@ -1,9 +1,7 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from datetime import datetime
 
@@ -34,10 +32,11 @@ def test_check_in_server(make_server, admin_user):
     assert checked_in_server.checked_in_at is not None
 
     assert event.occurred_at is not None
-    assert event.initiator_id == admin_user.id
-    assert event.initiator_screen_name == admin_user.screen_name
-    assert event.owner_id == approved_server.owner.id
-    assert event.owner_screen_name == approved_server.owner.screen_name
+    assert event.initiator is not None
+    assert event.initiator.id == admin_user.id
+    assert event.initiator.screen_name == admin_user.screen_name
+    assert event.owner.id == approved_server.owner.id
+    assert event.owner.screen_name == approved_server.owner.screen_name
     assert event.server_id == approved_server.id
 
 
@@ -58,7 +57,9 @@ def test_check_out_server_error(
     approved: bool,
     checked_in_at: datetime | None,
     checked_out_at: datetime | None,
-    expected: bool,
+    expected: type[
+        AlreadyCheckedInError | AlreadyCheckedOutError | NotApprovedError
+    ],
 ):
     server = make_server(
         approved=approved,

@@ -2,41 +2,30 @@
 byceps.services.shop.order.order_checkout_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
-
-from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import datetime
 
-from moneyed import Currency
 from sqlalchemy.exc import IntegrityError
 import structlog
 
 from byceps.database import db
-from byceps.events.shop import ShopOrderPlacedEvent
-from byceps.services.shop.article import article_service
-from byceps.services.shop.cart.models import Cart, CartItem
+from byceps.services.shop.cart.models import Cart
+from byceps.services.shop.order.log import order_log_service
+from byceps.services.shop.product import product_service
 from byceps.services.shop.shop import shop_service
-from byceps.services.shop.shop.models import ShopID
-from byceps.services.shop.storefront.models import Storefront, StorefrontID
+from byceps.services.shop.storefront.models import Storefront
 from byceps.util.result import Err, Ok, Result
 
-from . import (
-    order_log_service,
-    order_sequence_service,
-    order_service,
-)
-from .dbmodels.line_item import DbLineItem
-from .dbmodels.order import DbOrder
+from . import order_domain_service, order_helper_service, order_sequence_service
+from .dbmodels.order import DbLineItem, DbOrder
+from .events import ShopOrderPlacedEvent
 from .models.checkout import IncomingLineItem, IncomingOrder
 from .models.number import OrderNumber
-from .models.order import (
-    Order,
-    Orderer,
-)
+from .models.order import Order, Orderer
 
 
 log = structlog.get_logger()
@@ -49,7 +38,7 @@ def place_order(
     *,
     created_at: datetime | None = None,
 ) -> Result[tuple[Order, ShopOrderPlacedEvent], None]:
-    """Place an order for one or more articles."""
+    """Place an order for one or more products."""
     shop = shop_service.get_shop(storefront.shop_id)
 
     order_number_sequence = order_sequence_service.get_order_number_sequence(
@@ -68,9 +57,15 @@ def place_order(
     if created_at is None:
         created_at = datetime.utcnow()
 
-    incoming_order = build_incoming_order(
-        created_at, shop.id, storefront.id, orderer, shop.currency, cart
+    place_order_result = order_domain_service.place_order(
+        created_at, shop.id, storefront.id, orderer, cart
     )
+    if place_order_result.is_err():
+        error_message = 'Cart must not be empty'
+        log.error('Order placement failed', error_message=error_message)
+        return Err(None)
+
+    incoming_order, log_entry = place_order_result.unwrap()
 
     db_order = _build_db_order(incoming_order, order_number)
 
@@ -81,7 +76,10 @@ def place_order(
     db.session.add(db_order)
     db.session.add_all(db_line_items)
 
-    _reduce_article_stock(incoming_order)
+    _reduce_product_stock(incoming_order)
+
+    db_log_entry = order_log_service.to_db_entry(log_entry)
+    db.session.add(db_log_entry)
 
     try:
         db.session.commit()
@@ -90,79 +88,21 @@ def place_order(
         db.session.rollback()
         return Err(None)
 
-    order = order_service._order_to_transfer_object(db_order, orderer.user)
+    order = order_helper_service.to_order(db_order, orderer.user)
 
     occurred_at = order.created_at
 
-    # Create log entry in separate step as order ID is not available earlier.
-    log_entry_data = {'initiator_id': str(orderer.user.id)}
-    order_log_service.create_entry(
-        'order-placed', order.id, log_entry_data, occurred_at=occurred_at
-    )
-
     event = ShopOrderPlacedEvent(
         occurred_at=occurred_at,
-        initiator_id=orderer.user.id,
-        initiator_screen_name=orderer.user.screen_name,
+        initiator=orderer.user,
         order_id=order.id,
         order_number=order.order_number,
-        orderer_id=orderer.user.id,
-        orderer_screen_name=orderer.user.screen_name,
+        orderer=orderer.user,
     )
 
     log.info('Order placed', shop_order_placed_event=event)
 
     return Ok((order, event))
-
-
-def build_incoming_order(
-    created_at: datetime,
-    shop_id: ShopID,
-    storefront_id: StorefrontID,
-    orderer: Orderer,
-    currency: Currency,
-    cart: Cart,
-) -> IncomingOrder:
-    """Build an incoming order object."""
-    line_items = list(_build_incoming_line_items(cart.get_items()))
-
-    total_amount = cart.calculate_total_amount()
-
-    processing_required = any(
-        line_item.processing_required for line_item in line_items
-    )
-
-    return IncomingOrder(
-        created_at=created_at,
-        shop_id=shop_id,
-        storefront_id=storefront_id,
-        orderer=orderer,
-        line_items=line_items,
-        total_amount=total_amount,
-        processing_required=processing_required,
-    )
-
-
-def _build_incoming_line_items(
-    cart_items: list[CartItem],
-) -> Iterator[IncomingLineItem]:
-    """Build incoming line item objects from the cart's content."""
-    for cart_item in cart_items:
-        article = cart_item.article
-        quantity = cart_item.quantity
-        line_amount = cart_item.line_amount
-
-        yield IncomingLineItem(
-            article_id=article.id,
-            article_number=article.item_number,
-            article_type=article.type_,
-            description=article.description,
-            unit_price=article.price,
-            tax_rate=article.tax_rate,
-            quantity=quantity,
-            line_amount=line_amount,
-            processing_required=article.processing_required,
-        )
 
 
 def _build_db_order(
@@ -172,6 +112,7 @@ def _build_db_order(
     orderer = incoming_order.orderer
 
     return DbOrder(
+        order_id=incoming_order.id,
         created_at=incoming_order.created_at,
         shop_id=incoming_order.shop_id,
         storefront_id=incoming_order.storefront_id,
@@ -181,7 +122,7 @@ def _build_db_order(
         first_name=orderer.first_name,
         last_name=orderer.last_name,
         country=orderer.country,
-        zip_code=orderer.zip_code,
+        postal_code=orderer.postal_code,
         city=orderer.city,
         street=orderer.street,
         total_amount=incoming_order.total_amount,
@@ -195,11 +136,12 @@ def _build_db_line_items(
     """Build line items from the cart's content."""
     for incoming_line_item in incoming_line_items:
         yield DbLineItem(
+            line_item_id=incoming_line_item.id,
             order=db_order,
-            article_id=incoming_line_item.article_id,
-            article_number=incoming_line_item.article_number,
-            article_type=incoming_line_item.article_type,
-            description=incoming_line_item.description,
+            product_id=incoming_line_item.product_id,
+            product_number=incoming_line_item.product_number,
+            product_type=incoming_line_item.product_type,
+            name=incoming_line_item.name,
             unit_price=incoming_line_item.unit_price.amount,
             tax_rate=incoming_line_item.tax_rate,
             quantity=incoming_line_item.quantity,
@@ -208,9 +150,9 @@ def _build_db_line_items(
         )
 
 
-def _reduce_article_stock(incoming_order: IncomingOrder) -> None:
-    """Reduce article stock according to what is in the cart."""
+def _reduce_product_stock(incoming_order: IncomingOrder) -> None:
+    """Reduce product stock according to what is in the cart."""
     for line_item in incoming_order.line_items:
-        article_service.decrease_quantity(
-            line_item.article_id, line_item.quantity, commit=False
+        product_service.decrease_quantity(
+            line_item.product_id, line_item.quantity, commit=False
         )

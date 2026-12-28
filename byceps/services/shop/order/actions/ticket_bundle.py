@@ -2,33 +2,96 @@
 byceps.services.shop.order.actions.ticket_bundle
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
 from typing import Any
 from uuid import UUID
 
-from byceps.services.shop.order import order_log_service, order_service
-from byceps.services.shop.order.models.order import LineItem, Order, OrderID
+from byceps.services.seating.errors import SeatingError
+from byceps.services.shop.order import (
+    order_command_service,
+    order_event_service,
+)
+from byceps.services.shop.order.errors import OrderActionFailedError
+from byceps.services.shop.order.log import (
+    order_log_domain_service,
+    order_log_service,
+)
+from byceps.services.shop.order.models.action import (
+    ActionParameters,
+    ActionProcedure,
+)
+from byceps.services.shop.order.models.order import (
+    LineItem,
+    Order,
+    OrderID,
+    PaidOrder,
+)
+from byceps.services.shop.product import product_service
 from byceps.services.ticketing import (
     ticket_bundle_service,
     ticket_category_service,
 )
-from byceps.services.ticketing.dbmodels.ticket_bundle import DbTicketBundle
 from byceps.services.ticketing.models.ticket import (
+    TicketBundle,
     TicketBundleID,
-    TicketCategoryID,
+    TicketCategory,
 )
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
+from byceps.util.result import Err, Ok, Result
 
-from ._ticketing import create_tickets_sold_event, send_tickets_sold_event
+
+def get_action_procedure() -> ActionProcedure:
+    return ActionProcedure(
+        on_payment=on_payment,
+        on_cancellation_after_payment=on_cancellation_after_payment,
+    )
 
 
-def create_ticket_bundles(
+def on_payment(
+    order: PaidOrder,
+    line_item: LineItem,
+    initiator: User,
+    parameters: ActionParameters,
+) -> Result[None, OrderActionFailedError]:
+    """Create ticket bundles."""
+    if parameters:
+        ticket_category_id = parameters['ticket_category_id']
+        ticket_quantity_per_bundle = int(parameters['ticket_quantity'])
+    else:
+        product = product_service.get_product(line_item.product_id)
+        ticket_category_id = product.type_params['ticket_category_id']
+        ticket_quantity_per_bundle = int(product.type_params['ticket_quantity'])
+
+    ticket_category = ticket_category_service.get_category(ticket_category_id)
+
+    _create_ticket_bundles(
+        order, line_item, ticket_category, ticket_quantity_per_bundle, initiator
+    )
+
+    return Ok(None)
+
+
+def on_cancellation_after_payment(
     order: Order,
     line_item: LineItem,
-    ticket_category_id: TicketCategoryID,
+    initiator: User,
+    parameters: ActionParameters,
+) -> Result[None, OrderActionFailedError]:
+    """Revoke all ticket bundles in this order."""
+    match _revoke_ticket_bundles(order, line_item, initiator):
+        case Ok(_):
+            return Ok(None)
+        case Err(e):
+            return Err(OrderActionFailedError(e))
+
+
+def _create_ticket_bundles(
+    order: PaidOrder,
+    line_item: LineItem,
+    ticket_category: TicketCategory,
     ticket_quantity_per_bundle: int,
     initiator: User,
 ) -> None:
@@ -37,13 +100,10 @@ def create_ticket_bundles(
     order_number = order.order_number
     bundle_quantity = line_item.quantity
 
-    ticket_category = ticket_category_service.get_category(ticket_category_id)
-
     bundle_ids = set()
     for _ in range(bundle_quantity):
         bundle = ticket_bundle_service.create_bundle(
-            ticket_category.party_id,
-            ticket_category.id,
+            ticket_category,
             ticket_quantity_per_bundle,
             owner,
             order_number=order_number,
@@ -59,37 +119,32 @@ def create_ticket_bundles(
             sorted(str(bundle_id) for bundle_id in bundle_ids)
         )
     }
-    order_service.update_line_item_processing_result(line_item.id, data)
+    order_command_service.update_line_item_processing_result(line_item.id, data)
 
     total_quantity = ticket_quantity_per_bundle * bundle_quantity
-    tickets_sold_event = create_tickets_sold_event(
-        order.id,
-        initiator,
-        ticket_category_id,
-        owner,
-        total_quantity,
+    tickets_sold_event = order_event_service.create_tickets_sold_event(
+        order, initiator, ticket_category, owner, total_quantity
     )
-    send_tickets_sold_event(tickets_sold_event)
+    order_event_service.send_tickets_sold_event(tickets_sold_event)
 
 
 def _create_creation_order_log_entry(
-    order_id: OrderID, ticket_bundle: DbTicketBundle
+    order_id: OrderID, ticket_bundle: TicketBundle
 ) -> None:
-    event_type = 'ticket-bundle-created'
+    log_entry = order_log_domain_service.build_ticket_bundle_created_entry(
+        order_id,
+        ticket_bundle.id,
+        ticket_bundle.ticket_category.id,
+        ticket_bundle.ticket_quantity,
+        ticket_bundle.owned_by.id,
+    )
 
-    data = {
-        'ticket_bundle_id': str(ticket_bundle.id),
-        'ticket_bundle_category_id': str(ticket_bundle.ticket_category_id),
-        'ticket_bundle_ticket_quantity': ticket_bundle.ticket_quantity,
-        'ticket_bundle_owner_id': str(ticket_bundle.owned_by_id),
-    }
-
-    order_log_service.create_entry(event_type, order_id, data)
+    order_log_service.persist_entry(log_entry)
 
 
-def revoke_ticket_bundles(
+def _revoke_ticket_bundles(
     order: Order, line_item: LineItem, initiator: User
-) -> None:
+) -> Result[None, SeatingError]:
     """Revoke all ticket bundles related to the line item."""
     bundle_id_strs = line_item.processing_result['ticket_bundle_ids']
     bundle_ids = {
@@ -97,18 +152,20 @@ def revoke_ticket_bundles(
     }
 
     for bundle_id in bundle_ids:
-        ticket_bundle_service.revoke_bundle(bundle_id, initiator)
+        match ticket_bundle_service.revoke_bundle(bundle_id, initiator):
+            case Err(e):
+                return Err(e)
+
         _create_revocation_order_log_entry(order.id, bundle_id, initiator)
+
+    return Ok(None)
 
 
 def _create_revocation_order_log_entry(
-    order_id: OrderID, bundle_id: TicketBundleID, initiator: User
+    order_id: OrderID, ticket_bundle_id: TicketBundleID, initiator: User
 ) -> None:
-    event_type = 'ticket-bundle-revoked'
+    log_entry = order_log_domain_service.build_ticket_bundle_revoked_entry(
+        order_id, ticket_bundle_id, initiator
+    )
 
-    data = {
-        'ticket_bundle_id': str(bundle_id),
-        'initiator_id': str(initiator.id),
-    }
-
-    order_log_service.create_entry(event_type, order_id, data)
+    order_log_service.persist_entry(log_entry)

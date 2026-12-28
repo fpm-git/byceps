@@ -1,19 +1,20 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 import pytest
 
-from byceps.events.page import PageCreatedEvent
 from byceps.services.page import page_service
+from byceps.services.page.events import PageCreatedEvent
 from byceps.services.page.models import PageVersion
 from byceps.services.site.models import Site
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 
 from tests.helpers import generate_token, log_in_user
+
+
+BASE_URL = 'http://admin.acmecon.test'
 
 
 @pytest.fixture(scope='package')
@@ -52,7 +53,7 @@ def make_page(site: Site, page_admin: User):
             url_path = f'/page-{generate_token()}'
 
         version, event = page_service.create_page(
-            site.id, name, language_code, url_path, page_admin, title, body
+            site, name, language_code, url_path, page_admin, title, body
         )
         return version, event
 
@@ -60,7 +61,7 @@ def make_page(site: Site, page_admin: User):
 
 
 def test_index_for_site(page_admin_client, site):
-    url = f'/pages/for_site/{site.id}'
+    url = f'{BASE_URL}/pages/for_site/{site.id}'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
@@ -69,15 +70,15 @@ def test_view_current_version(page_admin_client, make_page):
     _, event = make_page()
     page_id = event.page_id
 
-    url = f'/pages/pages/{page_id}/current_version'
+    url = f'{BASE_URL}/pages/pages/{page_id}/current_version'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_view_version(page_admin_client, make_page):
-    version, event = make_page()
+    version, _ = make_page()
 
-    url = f'/pages/versions/{version.id}'
+    url = f'{BASE_URL}/pages/versions/{version.id}'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
@@ -86,7 +87,7 @@ def test_history(page_admin_client, make_page):
     _, event = make_page()
     page_id = event.page_id
 
-    url = f'/pages/pages/{page_id}/history'
+    url = f'{BASE_URL}/pages/pages/{page_id}/history'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
@@ -105,15 +106,16 @@ def test_compare(page_admin_client, page_admin, make_page):
         'Title v2',
         'Head v2',
         'Body v2',
+        False,
     )
 
-    url = f'/pages/versions/{version1.id}/compare_to/{version2.id}'
+    url = f'{BASE_URL}/pages/versions/{version1.id}/compare_to/{version2.id}'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
 
 def test_create_form(page_admin_client, site):
-    url = f'/pages/for_site/{site.id}/create'
+    url = f'{BASE_URL}/pages/for_site/{site.id}/create'
     response = page_admin_client.get(url)
     assert response.status_code == 200
 
@@ -122,7 +124,7 @@ def test_delete(page_admin_client, make_page):
     _, event = make_page()
     page_id = event.page_id
 
-    url = f'/pages/pages/{page_id}'
+    url = f'{BASE_URL}/pages/pages/{page_id}'
     response = page_admin_client.delete(url)
     assert response.status_code == 204
 

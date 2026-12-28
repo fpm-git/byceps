@@ -1,13 +1,10 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 import pytest
 
-from byceps.events.ticketing import TicketCheckedInEvent
 from byceps.services.brand.models import Brand
 from byceps.services.party.models import Party, PartyID
 from byceps.services.ticketing import ticket_domain_service
@@ -19,9 +16,10 @@ from byceps.services.ticketing.errors import (
     UserAccountSuspendedError,
     UserAlreadyCheckedInError,
 )
-from byceps.services.ticketing.models.checkin import TicketForCheckIn
+from byceps.services.ticketing.events import TicketCheckedInEvent
+from byceps.services.ticketing.models.checkin import PotentialTicketForCheckIn
 from byceps.services.ticketing.models.ticket import TicketCode, TicketID
-from byceps.services.user.models.user import User
+from byceps.services.user.models import User
 from byceps.util.uuid import generate_uuid7
 
 from tests.helpers import generate_token
@@ -42,13 +40,15 @@ def test_check_in_user(party, build_ticket, ticket_user, initiator):
 
     assert event.__class__ is TicketCheckedInEvent
     assert event.occurred_at is not None
-    assert event.initiator_id == initiator.id
-    assert event.initiator_screen_name == initiator.screen_name
+    assert event.initiator is not None
+    assert event.initiator.id == initiator.id
+    assert event.initiator.screen_name == initiator.screen_name
     assert event.ticket_id == ticket.id
     assert event.ticket_code == ticket.code
     assert event.occupied_seat_id is None
-    assert event.user_id == ticket_user.id
-    assert event.user_screen_name == ticket_user.screen_name
+    assert event.user is not None
+    assert event.user.id == ticket_user.id
+    assert event.user.screen_name == ticket_user.screen_name
 
     assert log_entry.id is not None
     assert log_entry.occurred_at is not None
@@ -130,8 +130,8 @@ def build_ticket():
         used_by: User | None = None,
         revoked: bool = False,
         user_checked_in: bool = False,
-    ) -> TicketForCheckIn:
-        return TicketForCheckIn(
+    ) -> PotentialTicketForCheckIn:
+        return PotentialTicketForCheckIn(
             id=TicketID(generate_uuid7()),
             party_id=party_id,
             code=TicketCode(generate_token(5)),

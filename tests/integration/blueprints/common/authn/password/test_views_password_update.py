@@ -1,18 +1,20 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
+from secret_type import secret
+
 from byceps.database import db
 from byceps.services.authn.password.dbmodels import DbCredential
-from byceps.services.authn.session import authn_session_service
+from byceps.services.authn.session import authn_session_repository
 
 from tests.helpers import http_client, log_in_user
 
 
 def test_when_logged_in_endpoint_is_available(site_app, site, make_user):
-    old_password = 'LekkerBratworsten'
-    new_password = 'EvenMoreSecure!!1'
+    old_password = secret('LekkerBratworsten')
+    new_password = secret('EvenMoreSecure!!1')
 
     user = make_user(password=old_password)
 
@@ -29,11 +31,15 @@ def test_when_logged_in_endpoint_is_available(site_app, site, make_user):
     session_token_before = find_session_token(user.id)
     assert session_token_before is not None
 
-    form_data = {
-        'old_password': old_password,
-        'new_password': new_password,
-        'new_password_confirmation': new_password,
-    }
+    with (
+        old_password.dangerous_reveal() as old_password,
+        new_password.dangerous_reveal() as new_password,
+    ):
+        form_data = {
+            'old_password': old_password,
+            'new_password': new_password,
+            'new_password_confirmation': new_password,
+        }
 
     response = send_request(site_app, form_data, user_id=user.id)
 
@@ -69,10 +75,10 @@ def find_credential(user_id):
 
 
 def find_session_token(user_id):
-    return authn_session_service.find_session_token_for_user(user_id)
+    return authn_session_repository.find_session_token_for_user(user_id)
 
 
 def send_request(app, form_data, *, user_id=None):
-    url = '/authentication/password/'
+    url = 'http://www.acmecon.test/authentication/password/'
     with http_client(app, user_id=user_id) as client:
         return client.post(url, data=form_data)

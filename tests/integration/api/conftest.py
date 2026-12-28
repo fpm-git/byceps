@@ -1,5 +1,5 @@
 """
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 
 API-specific fixtures
@@ -10,13 +10,6 @@ import pytest
 from byceps.services.authn.api import authn_api_service
 from byceps.services.authn.api.models import ApiToken
 from byceps.services.authz.models import PermissionID
-
-from tests.helpers import create_api_app
-
-
-@pytest.fixture(scope='package')
-def api_app():
-    return create_api_app()
 
 
 @pytest.fixture(scope='package')

@@ -4,7 +4,7 @@ byceps.services.shop.order.email.order_email_service
 
 Notification e-mails about shop orders
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
@@ -12,7 +12,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 
-from flask_babel import force_locale, format_date, gettext
+from babel import Locale
+from flask_babel import force_locale, format_date, gettext, pgettext
+import structlog
 
 from byceps.services.brand import brand_service
 from byceps.services.brand.models import Brand
@@ -25,12 +27,17 @@ from byceps.services.email.models import Message, NameAndAddress
 from byceps.services.shop.order import order_payment_service
 from byceps.services.shop.order.models.order import Order
 from byceps.services.shop.shop import shop_service
+from byceps.services.snippet.errors import SnippetNotFoundError
 from byceps.services.user import user_service
-from byceps.services.user.models.user import User
-from byceps.util.l10n import format_money, get_user_locale
+from byceps.services.user.models import User
+from byceps.util.l10n import format_money, get_default_locale
+from byceps.util.result import Err, Ok, Result
 
 
-@dataclass(frozen=True)
+log = structlog.get_logger()
+
+
+@dataclass(frozen=True, kw_only=True)
 class OrderEmailData:
     sender: NameAndAddress
     order: Order
@@ -39,7 +46,7 @@ class OrderEmailData:
     orderer_email_address: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class OrderEmailText:
     subject: str
     body_main_part: str
@@ -47,40 +54,66 @@ class OrderEmailText:
 
 def send_email_for_incoming_order_to_orderer(order: Order) -> None:
     data = _get_order_email_data(order)
-    language_code = get_user_locale(data.orderer)
+    locale = _get_user_locale(data)
 
-    message = assemble_email_for_incoming_order_to_orderer(data, language_code)
-
-    _send_email(message)
+    match assemble_email_for_incoming_order_to_orderer(data, locale):
+        case Ok(message):
+            _send_email(message)
+        case Err(e):
+            log.error(
+                'Assembling email for incoming order to orderer failed', error=e
+            )
 
 
 def send_email_for_canceled_order_to_orderer(order: Order) -> None:
     data = _get_order_email_data(order)
-    language_code = get_user_locale(data.orderer)
+    locale = _get_user_locale(data)
 
-    message = assemble_email_for_canceled_order_to_orderer(data, language_code)
-
-    _send_email(message)
+    match assemble_email_for_canceled_order_to_orderer(data, locale):
+        case Ok(message):
+            _send_email(message)
+        case Err(e):
+            log.error(
+                'Assembling email for canceled order to orderer failed', error=e
+            )
 
 
 def send_email_for_paid_order_to_orderer(order: Order) -> None:
     data = _get_order_email_data(order)
-    language_code = get_user_locale(data.orderer)
+    locale = _get_user_locale(data)
 
-    message = assemble_email_for_paid_order_to_orderer(data, language_code)
+    match assemble_email_for_paid_order_to_orderer(data, locale):
+        case Ok(message):
+            _send_email(message)
+        case Err(e):
+            log.error(
+                'Assembling email for paid order to orderer failed', error=e
+            )
 
-    _send_email(message)
+
+def _get_user_locale(data: OrderEmailData) -> Locale:
+    return user_service.find_locale(data.orderer.id) or get_default_locale()
 
 
 def assemble_email_for_incoming_order_to_orderer(
     data: OrderEmailData,
-    language_code: str,
-) -> Message:
-    footer = email_footer_service.get_footer(data.brand, language_code)
+    locale: Locale,
+) -> Result[Message, SnippetNotFoundError]:
+    footer_result = email_footer_service.get_footer(data.brand, locale.language)
+    if footer_result.is_err():
+        return Err(footer_result.unwrap_err())
 
-    payment_instructions = order_payment_service.get_email_payment_instructions(
-        data.order, language_code
+    footer = footer_result.unwrap()
+
+    payment_instructions_result = (
+        order_payment_service.get_email_payment_instructions(
+            data.order, locale.language
+        )
     )
+    if payment_instructions_result.is_err():
+        return Err(payment_instructions_result.unwrap_err())
+
+    payment_instructions = payment_instructions_result.unwrap()
 
     assemble_text_for_incoming_order_to_orderer_with_payment_instructions = (
         partial(
@@ -89,12 +122,13 @@ def assemble_email_for_incoming_order_to_orderer(
         )
     )
 
-    return _assemble_email(
+    assembled = _assemble_email(
         data,
-        language_code,
+        locale,
         footer,
         assemble_text_for_incoming_order_to_orderer_with_payment_instructions,
     )
+    return Ok(assembled)
 
 
 def assemble_text_for_incoming_order_to_orderer(
@@ -111,9 +145,9 @@ def assemble_text_for_incoming_order_to_orderer(
         '\n'.join(
             [
                 indentation
-                + gettext('Description')
+                + pgettext('product', 'Name')
                 + ': '
-                + line_item.description,
+                + line_item.name,
                 indentation
                 + gettext('Quantity')
                 + ': '
@@ -128,7 +162,7 @@ def assemble_text_for_incoming_order_to_orderer(
                 + format_money(line_item.line_amount),
             ]
         )
-        for line_item in sorted(order.line_items, key=lambda li: li.description)
+        for line_item in sorted(order.line_items, key=lambda li: li.name)
     ]
     total_amount = (
         indentation
@@ -154,13 +188,18 @@ def assemble_text_for_incoming_order_to_orderer(
 
 def assemble_email_for_canceled_order_to_orderer(
     data: OrderEmailData,
-    language_code: str,
-) -> Message:
-    footer = email_footer_service.get_footer(data.brand, language_code)
+    locale: Locale,
+) -> Result[Message, SnippetNotFoundError]:
+    footer_result = email_footer_service.get_footer(data.brand, locale.language)
+    if footer_result.is_err():
+        return Err(footer_result.unwrap_err())
 
-    return _assemble_email(
-        data, language_code, footer, assemble_text_for_canceled_order_to_orderer
+    footer = footer_result.unwrap()
+
+    assembled = _assemble_email(
+        data, locale, footer, assemble_text_for_canceled_order_to_orderer
     )
+    return Ok(assembled)
 
 
 def assemble_text_for_canceled_order_to_orderer(order: Order) -> OrderEmailText:
@@ -170,14 +209,14 @@ def assemble_text_for_canceled_order_to_orderer(order: Order) -> OrderEmailText:
     )
 
     date_str = format_date(order.created_at)
-    cancelation_reason = order.cancelation_reason or ''
+    cancellation_reason = order.cancellation_reason or ''
     paragraphs = [
         gettext(
             'your order %(order_number)s on %(order_date)s has been canceled by us for this reason:',
             order_number=order.order_number,
             order_date=date_str,
         ),
-        cancelation_reason,
+        cancellation_reason,
     ]
     body_main_part = '\n\n'.join(paragraphs)
 
@@ -185,13 +224,18 @@ def assemble_text_for_canceled_order_to_orderer(order: Order) -> OrderEmailText:
 
 
 def assemble_email_for_paid_order_to_orderer(
-    data: OrderEmailData, language_code: str
-) -> Message:
-    footer = email_footer_service.get_footer(data.brand, language_code)
+    data: OrderEmailData, locale: Locale
+) -> Result[Message, SnippetNotFoundError]:
+    footer_result = email_footer_service.get_footer(data.brand, locale.language)
+    if footer_result.is_err():
+        return Err(footer_result.unwrap_err())
 
-    return _assemble_email(
-        data, language_code, footer, assemble_text_for_paid_order_to_orderer
+    footer = footer_result.unwrap()
+
+    assembled = _assemble_email(
+        data, locale, footer, assemble_text_for_paid_order_to_orderer
     )
+    return Ok(assembled)
 
 
 def assemble_text_for_paid_order_to_orderer(order: Order) -> OrderEmailText:
@@ -235,11 +279,11 @@ def _get_order_email_data(order: Order) -> OrderEmailData:
 
 def _assemble_email(
     data: OrderEmailData,
-    language_code: str,
+    locale: Locale,
     footer: str,
     func: Callable[[Order], OrderEmailText],
 ) -> Message:
-    with force_locale(language_code):
+    with force_locale(locale):
         text = func(data.order)
         body = _assemble_body_parts(data.orderer, text.body_main_part, footer)
 

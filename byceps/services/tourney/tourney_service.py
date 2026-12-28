@@ -2,25 +2,29 @@
 byceps.services.tourney.tourney_service
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:Copyright: 2014-2023 Jochen Kupperschmidt
+:Copyright: 2014-2026 Jochen Kupperschmidt
 :License: Revised BSD (see `LICENSE` file for details)
 """
 
-from __future__ import annotations
-
 from datetime import datetime
 
-from sqlalchemy import delete, select
-
-from byceps.database import db
-from byceps.events.tourney import TourneyCreatedEvent
 from byceps.services.party.models import Party, PartyID
-from byceps.services.user.models.user import User
+from byceps.services.tourney.log import tourney_log_service
+from byceps.services.user.models import User
+from byceps.util.result import Err, Ok, Result
 
-from . import tourney_category_service, tourney_domain_service
-from .dbmodels.participant import DbParticipant
+from . import (
+    tourney_category_service,
+    tourney_domain_service,
+    tourney_repository,
+)
 from .dbmodels.tourney import DbTourney
 from .dbmodels.tourney_category import DbTourneyCategory
+from .events import (
+    TourneyCreatedEvent,
+    TourneyRegistrationClosedEvent,
+    TourneyRegistrationOpenedEvent,
+)
 from .models import (
     Tourney,
     TourneyCategory,
@@ -35,42 +39,33 @@ def create_tourney(
     creator: User,
     title: str,
     category: TourneyCategory,
+    team_size: int,
     max_participant_count: int,
     starts_at: datetime,
     *,
     subtitle: str | None = None,
     logo_url: str | None = None,
+    registration_open: bool = False,
 ) -> tuple[Tourney, TourneyCreatedEvent]:
     """Create a tourney."""
-    tourney, event = tourney_domain_service.create_tourney(
+    tourney, event, log_entry = tourney_domain_service.create_tourney(
         party,
         creator,
         title,
         category,
+        team_size,
         max_participant_count,
         starts_at,
         subtitle=subtitle,
         logo_url=logo_url,
+        registration_open=registration_open,
     )
 
-    _persist_tourney_creation(tourney)
+    tourney_repository.create_tourney(tourney)
+
+    tourney_log_service.persist_tourney_entry(log_entry)
 
     return tourney, event
-
-
-def _persist_tourney_creation(tourney: Tourney) -> None:
-    db_tourney = DbTourney(
-        tourney.party_id,
-        tourney.title,
-        tourney.category_id,
-        tourney.max_participant_count,
-        tourney.starts_at,
-        subtitle=tourney.subtitle,
-        logo_url=tourney.logo_url,
-    )
-
-    db.session.add(db_tourney)
-    db.session.commit()
 
 
 def update_tourney(
@@ -83,40 +78,70 @@ def update_tourney(
     starts_at: datetime,
 ) -> Tourney:
     """Update tourney."""
-    db_tourney = _get_db_tourney(tourney_id)
-
-    db_tourney.title = title
-    db_tourney.subtitle = subtitle
-    db_tourney.logo_url = logo_url
-    db_tourney.category_id = category_id
-    db_tourney.max_participant_count = max_participant_count
-    db_tourney.starts_at = starts_at
-
-    db.session.commit()
+    db_tourney = tourney_repository.update_tourney(
+        tourney_id,
+        title,
+        subtitle,
+        logo_url,
+        category_id,
+        max_participant_count,
+        starts_at,
+    )
 
     return _db_entity_to_tourney(db_tourney)
+
+
+def open_registration(
+    tourney: Tourney, initiator: User
+) -> Result[tuple[Tourney, TourneyRegistrationOpenedEvent], str]:
+    """Open the registration for a tourney."""
+    result = tourney_domain_service.open_registration(tourney, initiator)
+    match result:
+        case Err(e):
+            return Err(e)
+
+    updated_tourney, event, log_entry = result.unwrap()
+
+    tourney_repository.open_registration(updated_tourney)
+
+    tourney_log_service.persist_tourney_entry(log_entry)
+
+    return Ok((updated_tourney, event))
+
+
+def close_registration(
+    tourney: Tourney, initiator: User
+) -> Result[tuple[Tourney, TourneyRegistrationClosedEvent], str]:
+    """Close the registration for a tourney."""
+    result = tourney_domain_service.close_registration(tourney, initiator)
+    match result:
+        case Err(e):
+            return Err(e)
+
+    updated_tourney, event, log_entry = result.unwrap()
+
+    tourney_repository.close_registration(updated_tourney)
+
+    tourney_log_service.persist_tourney_entry(log_entry)
+
+    return Ok((updated_tourney, event))
 
 
 def delete_tourney(tourney_id: TourneyID) -> None:
     """Delete a tourney."""
     tourney = get_tourney(tourney_id)
 
-    db.session.execute(delete(DbTourney).filter_by(id=tourney.id))
-    db.session.commit()
+    tourney_repository.delete_tourney(tourney.id)
 
 
 def find_tourney(tourney_id: TourneyID) -> Tourney | None:
-    """Return the tourney with that id, or `None` if not found."""
-    db_tourney = _find_db_tourney(tourney_id)
+    """Return the tourney with that ID, or `None` if not found."""
+    db_tourney = tourney_repository.find_tourney(tourney_id)
 
     if db_tourney is None:
         return None
 
     return _db_entity_to_tourney(db_tourney)
-
-
-def _find_db_tourney(tourney_id: TourneyID) -> DbTourney | None:
-    return db.session.get(DbTourney, tourney_id)
 
 
 def get_tourney(tourney_id: TourneyID) -> Tourney:
@@ -132,24 +157,23 @@ def get_tourney(tourney_id: TourneyID) -> Tourney:
     return tourney
 
 
-def _get_db_tourney(tourney_id: TourneyID) -> DbTourney:
-    db_tourney = _find_db_tourney(tourney_id)
+def find_tourney_with_category(
+    tourney_id: TourneyID,
+) -> TourneyWithCategory | None:
+    """Return the tourney with that ID, or `None` if not found."""
+    row = tourney_repository.find_tourney_with_category(tourney_id)
 
-    if db_tourney is None:
-        raise ValueError(f'Unknown tourney ID "{tourney_id}"')
+    if row is None:
+        return None
 
-    return db_tourney
+    db_tourney, db_category, participant_count = row
+
+    return _to_tourney_with_category(db_tourney, db_category, participant_count)
 
 
 def get_tourneys_for_party(party_id: PartyID) -> list[TourneyWithCategory]:
-    """Return the tourneys for that party."""
-    rows = db.session.execute(
-        select(DbTourney, DbTourneyCategory, db.func.count(DbParticipant.id))
-        .join(DbTourneyCategory)
-        .join(DbParticipant, isouter=True)
-        .filter(DbTourney.party_id == party_id)
-        .group_by(DbTourney.id, DbTourneyCategory)
-    ).all()
+    """Return the tourneys for that party, with categories and participant counts."""
+    rows = tourney_repository.get_tourneys_for_party(party_id)
 
     return [
         _to_tourney_with_category(db_tourney, db_category, participant_count)
@@ -168,9 +192,11 @@ def _db_entity_to_tourney(
         subtitle=db_tourney.subtitle,
         logo_url=db_tourney.logo_url,
         category_id=db_tourney.category_id,
+        team_size=db_tourney.team_size,
         current_participant_count=current_participant_count,
         max_participant_count=db_tourney.max_participant_count,
         starts_at=db_tourney.starts_at,
+        registration_open=db_tourney.registration_open,
     )
 
 
