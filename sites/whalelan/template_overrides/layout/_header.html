@@ -1,0 +1,27 @@
+          <div class="page-header-inner">
+            <div class="row row--space-between is-vcentered">
+              <div>
+
+                <div class="page-header-columns row row--space-between is-vcentered">
+                  <div>
+                    <a href="/" class="brand-logo"><span>WhaleLAN</span></a>
+                  </div>
+                </div>
+
+              </div>
+              <div>
+
+                <div class="row row--space-between is-vcentered">
+                  {%- if not g.user.authenticated %}
+                  <div>
+{% include 'layout/_locale_selector.html' %}
+                  </div>
+                  {%- endif %}
+                  <div>
+{% include 'layout/_current_user.html' %}
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          </div>
